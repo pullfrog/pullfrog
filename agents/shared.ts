@@ -34,6 +34,8 @@ export interface StopHookFailure {
 export interface SummaryStale {
   /** absolute path to the seeded snapshot file the agent was meant to edit. */
   filePath: string;
+  /** how this harness edits it (`runFileEditPath`). */
+  editPath: string;
 }
 
 export interface PostRunIssues {
@@ -157,6 +159,8 @@ export const LENS_STOPPED_DISPATCH_REFUSAL =
  * destructure a narrow subset.
  */
 export interface AgentRunContext {
+  /** the harness running this attempt, for the prompts that name its own tools. */
+  agentId: AgentId;
   payload: ResolvedPayload;
   /** epoch ms at which main.ts's run timer fires; undefined under `--notimeout`. */
   deadlineAt?: number | undefined;

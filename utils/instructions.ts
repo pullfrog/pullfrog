@@ -6,6 +6,7 @@ import {
   hasSimilarIssues,
   type PayloadEvent,
   pullfrogMcpName,
+  runFileEditPath,
 } from "../external.ts";
 import type { Mode } from "../modes.ts";
 import type { ResolvedPayload } from "./payload.ts";
@@ -455,11 +456,17 @@ const SEARCH_LEARNINGS = "Search it for what the task needs rather than reading 
 
 /** assemble the LEARNINGS prompt section: the file path and how to use it.
  * empty string when the seed step failed and there's no path to surface. */
-export function buildLearningsSection(ctx: { filePath: string | null }): string {
+export function buildLearningsSection(ctx: {
+  filePath: string | null;
+  editPath: string | null;
+}): string {
   if (!ctx.filePath) return "";
+  const fix = ctx.editPath
+    ? ` If a bullet proves wrong or stale while you work, fix or delete it in the file then, ${ctx.editPath}.`
+    : "";
   // intro is neutral about whether content exists so an empty fresh-repo
   // file doesn't open with "accumulated by previous agent runs" (false).
-  return `************* LEARNINGS *************\n\nThe repo-level learnings file at \`${ctx.filePath}\` holds durable context (test commands, conventions, gotchas, architecture notes) maintained across runs. ${SEARCH_LEARNINGS} If a bullet proves wrong or stale while you work, fix or delete it in the file then.`;
+  return `************* LEARNINGS *************\n\nThe repo-level learnings file at \`${ctx.filePath}\` holds durable context (test commands, conventions, gotchas, architecture notes) maintained across runs. ${SEARCH_LEARNINGS}${fix}`;
 }
 
 function assembleFullPrompt(ctx: {
@@ -472,12 +479,16 @@ function assembleFullPrompt(ctx: {
   eventContext: string;
   system: string;
   learningsFilePath: string | null;
+  learningsEditPath: string | null;
   runtime: string;
 }): string {
   // the file body itself is never inlined — that would re-inflate context
   // every run and clutter CI logs. post-run reflection
   // (action/agents/postRun.ts) is where editing is encouraged.
-  const learningsSection = buildLearningsSection({ filePath: ctx.learningsFilePath });
+  const learningsSection = buildLearningsSection({
+    filePath: ctx.learningsFilePath,
+    editPath: ctx.learningsEditPath,
+  });
 
   const runtimeSection = `************* RUNTIME *************\n\n${ctx.runtime}`;
 
@@ -551,6 +562,7 @@ export function resolveInstructions(ctx: InstructionsContext): ResolvedInstructi
     eventContext,
     system,
     learningsFilePath: pctx.learningsFilePath,
+    learningsEditPath: runFileEditPath(pctx),
     runtime: pctx.runtime,
   });
 

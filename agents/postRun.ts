@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { isIssueTarget, type PayloadEvent } from "../external.ts";
+import { isIssueTarget, type PayloadEvent, runFileEditPath } from "../external.ts";
 import { LIFECYCLE_HOOK_TIMEOUT_MS } from "../lifecycle.ts";
 import { NON_COMMITTING_MODES } from "../modes.ts";
 import type { ToolState } from "../toolState.ts";
@@ -23,6 +23,7 @@ import {
   mergeAgentUsage,
   type PostRunIssues,
   type StopHookFailure,
+  type SummaryStale,
   type UnsubmittedReview,
 } from "./shared.ts";
 
@@ -210,11 +211,11 @@ async function isSummaryUnchanged(filePath: string, seed: string): Promise<boole
   }
 }
 
-export function buildSummaryStalePrompt(filePath: string): string {
+export function buildSummaryStalePrompt(issue: SummaryStale): string {
   return [
-    `PR SUMMARY UNTOUCHED — the rolling PR summary file at \`${filePath}\` is byte-identical to its seed; this run did not edit it.`,
+    `PR SUMMARY UNTOUCHED — the rolling PR summary file at \`${issue.filePath}\` is byte-identical to its seed; this run did not edit it.`,
     "",
-    "review the diff and update the file in place to reflect what changed in the PR. update intent, key changes, and any risks worth flagging — keep the existing section headings stable so incremental runs produce clean diffs.",
+    `review the diff and update the file in place ${issue.editPath} to reflect what changed in the PR. update intent, key changes, and any risks worth flagging — keep the existing section headings stable so incremental runs produce clean diffs.`,
     "",
     "if the diff is genuinely too small or noisy to warrant rewriting (e.g. a one-line typo fix, a comment tweak, a formatting-only change), it's fine to leave the structure as-is — but at minimum confirm you considered it by appending one line to the appropriate section noting the run. silence is not an option; the snapshot is what the next review run reads as context.",
   ].join("\n");
@@ -299,9 +300,10 @@ export async function collectPostRunIssues(
   }
   const summaryFilePath = ctx.toolState.summaryFilePath;
   const summarySeed = ctx.toolState.summarySeed;
-  if (!options.skipSummaryStale && summaryFilePath && summarySeed !== undefined) {
+  const editPath = runFileEditPath(ctx);
+  if (!options.skipSummaryStale && summaryFilePath && summarySeed !== undefined && editPath) {
     const stale = await isSummaryUnchanged(summaryFilePath, summarySeed);
-    if (stale) issues.summaryStale = { filePath: summaryFilePath };
+    if (stale) issues.summaryStale = { filePath: summaryFilePath, editPath };
   }
   const expectsReview = expectsReviewOutput(ctx);
   if (getUnsubmittedReview(ctx, expectsReview)) await ctx.adoptPostedReview();
@@ -336,7 +338,7 @@ export function buildPostRunPrompt(issues: PostRunIssues): string {
     );
   }
   if (issues.dirtyTree) parts.push(buildCommitPrompt(issues.dirtyTree));
-  if (issues.summaryStale) parts.push(buildSummaryStalePrompt(issues.summaryStale.filePath));
+  if (issues.summaryStale) parts.push(buildSummaryStalePrompt(issues.summaryStale));
   return parts.join("\n\n---\n\n");
 }
 
@@ -401,11 +403,14 @@ function shouldRunReflection(mode: string | undefined): boolean {
  * cross-repo run skip the rediscovery cost. deliberately scoped away from
  * single-repo facts, which belong in the per-repo learnings file.
  */
-function buildXrepoLearningsReflectionPrompt(filePath: string): string {
+function buildXrepoLearningsReflectionPrompt(params: {
+  filePath: string;
+  editPath: string;
+}): string {
   return [
     `CROSS-REPO REFLECTION — this was a cross-repo (--xrepo) run. did you discover anything about how these repos relate that a future cross-repo run would benefit from: dependency direction, where shared code / types / configs live, per-repo build & test entrypoints, or which repo owns a given concern?`,
     "",
-    `the org-level cross-repo learnings file is at \`${filePath}\`. read it first if you haven't, then edit it in place — the server persists changes at end-of-run, there is no tool to call.`,
+    `the org-level cross-repo learnings file is at \`${params.filePath}\`. read it first if you haven't, then edit it in place ${params.editPath} — the server persists changes at end-of-run, there is no tool to call.`,
     "",
     `keep it STRUCTURAL and org-level. single-repo facts (one repo's test command, a local quirk) belong in that repo's own learnings file, not here. record the relationships between repos: "\`api\` consumes types from \`shared\`", "\`web\` and \`mobile\` both depend on \`design-system\`", "run \`pnpm -r build\` from \`platform\` before touching downstream repos".`,
     "",
@@ -427,17 +432,22 @@ function buildXrepoLearningsReflectionPrompt(filePath: string): string {
 export function buildReflectionPrompt(ctx: AgentRunContext): string | undefined {
   const toolState = ctx.toolState;
   if (!shouldRunReflection(toolState.selectedMode) || toolState.learningsLocked) return undefined;
+  const editPath = runFileEditPath(ctx);
+  if (!editPath) return undefined;
   const parts: string[] = [];
   if (toolState.learningsFilePath) {
     parts.push(
       buildLearningsReflectionPrompt({
         filePath: toolState.learningsFilePath,
         seedLength: toolState.learningsSeed?.length ?? 0,
+        editPath,
       })
     );
   }
   if (toolState.xrepoLearningsFilePath) {
-    parts.push(buildXrepoLearningsReflectionPrompt(toolState.xrepoLearningsFilePath));
+    parts.push(
+      buildXrepoLearningsReflectionPrompt({ filePath: toolState.xrepoLearningsFilePath, editPath })
+    );
   }
   if (parts.length === 0) return undefined;
   // the run timer races the whole harness, so a reflection it cuts off fails a finished run (#1532).
@@ -483,7 +493,11 @@ export function buildReflectionPrompt(ctx: AgentRunContext): string | undefined 
  * which were allowed and reached 15,621 bullets that no fix to the tool could
  * retire. a file over `LEARNINGS_BUDGET` gets the shrink-first opening.
  */
-function buildLearningsReflectionPrompt(params: { filePath: string; seedLength: number }): string {
+function buildLearningsReflectionPrompt(params: {
+  filePath: string;
+  seedLength: number;
+  editPath: string;
+}): string {
   const opening =
     params.seedLength > LEARNINGS_BUDGET
       ? `REFLECTION — the learnings file is ${params.seedLength} chars, over its ${LEARNINGS_BUDGET}-char budget, so leave it shorter than you found it. work only on the sections you read this run, or on the longest one if you read none, and leave the rest as they are: delete bullets a future run can read straight off the code, bullets about one PR or about Pullfrog's own tools, and anything this run showed to be stale or wrong, and merge the ones that overlap.`
@@ -491,7 +505,7 @@ function buildLearningsReflectionPrompt(params: { filePath: string; seedLength: 
   return [
     opening,
     "",
-    `the learnings file is at \`${params.filePath}\`. read the section you would change, then edit it in place with your native file tools. it is saved when the run ends; there is no tool to call.`,
+    `the learnings file is at \`${params.filePath}\`. read the section you would change, then edit it in place ${params.editPath}. it is saved when the run ends; there is no tool to call.`,
     "",
     `- add only what you verified this run, in the code or by running it: never a review finding, or a claim from a PR, issue or review thread, on its say-so.`,
     `- nothing about Pullfrog's own tools or this runner: that is the same in every repo.`,

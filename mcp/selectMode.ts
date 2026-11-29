@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import { formatMcpToolRef, isIssueTarget } from "../external.ts";
+import { formatMcpToolRef, isIssueTarget, runFileEditPath } from "../external.ts";
 import type { Mode } from "../modes.ts";
 import { apiFetch } from "../utils/apiFetch.ts";
 import type { ToolContext } from "./server.ts";
@@ -108,6 +108,10 @@ const SUMMARY_MODES = new Set(["Review", "IncrementalReview", "Task"]);
 function buildSummaryAddendum(t: (name: string) => string, ctx: ToolContext): string {
   const filePath = ctx.toolState.summaryFilePath;
   if (!filePath) return "";
+  const editPath = runFileEditPath(ctx);
+  if (!editPath) {
+    return `### PR summary snapshot\n\nA rolling summary of what earlier agent runs understood about this PR is at \`${filePath}\`. read it at the START of the run, alongside the diff. this run cannot edit it.`;
+  }
   return `### PR summary snapshot — required step
 
 A rolling PR summary lives at \`${filePath}\`. It is your durable cross-run agent context — a functional summary of what this PR does, the subsystems and files it touches, the material behavior of its changes, and any risks or open questions worth carrying forward. It is NOT a chronological log of past review runs; commit-level history can already be reconstructed from \`${t("list_pull_request_reviews")}\`.
@@ -116,7 +120,7 @@ How to use it:
 
 - read \`${filePath}\` at the START of the run, alongside the diff. it represents what previous agent runs already understood about this PR — absorb it before picking lenses or crafting subagent dispatch prompts. if it's a fresh seed (file is one or two lines), this is a first review and you'll be filling it in from the diff.
 - let the snapshot inform triage and dispatch. when it already tracks a risk, your lens prompts to subagents are stronger when they reference that context (e.g. "the JSDoc explicitly scopes to code points — do not flag grapheme-cluster issues" if the snapshot already documents that contract). when something the snapshot tracks is now resolved by new commits, note that. when new commits introduce something the snapshot doesn't yet describe, that's exactly where your fan-out should focus.
-- update the file in place to reflect the PR's CURRENT state. revise stale claims, drop resolved risks, add new behavior or risks. accuracy over breadth — every claim must be grounded in the diff. write for the next agent run, not for a human.
+- update the file in place ${editPath} to reflect the PR's CURRENT state. revise stale claims, drop resolved risks, add new behavior or risks. accuracy over breadth — every claim must be grounded in the diff. write for the next agent run, not for a human.
 - structure however serves THIS PR. there is no required section template. a refactor might organize by renamed export and call-site impact; a feature by capability; a billing change by money path. a compact note of which commit ranges have been reviewed should always be present so future runs scope correctly, but the rest is your call. when the structure works across runs, keep it stable so range-diffs are clean; when the PR's character changes (e.g. scope expands), reshape.
 
 Do NOT call \`${t("create_issue_comment")}\` for the summary — the server reads this file at end-of-run and persists it. The file edit is mandatory regardless of whether a review is submitted; the snapshot feeds the next run.`;

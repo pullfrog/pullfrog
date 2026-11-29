@@ -33,6 +33,21 @@ export function formatMcpToolRef(agentId: AgentId, toolName: string): string {
 }
 
 /**
+ * how the agent edits a file Pullfrog seeded in the run tmpdir (the PR summary, the learnings
+ * files), read as "edit it in place <this>"; null when it has no way to. codex's own write tool
+ * can't reach the tmpdir, which is outside its sandbox's writable roots, so it writes through the
+ * MCP shell (#1761).
+ */
+export function runFileEditPath(ctx: {
+  agentId: AgentId;
+  payload: { shell: ShellPermission };
+}): string | null {
+  if (ctx.agentId !== "codex") return "with your native file tools";
+  if (ctx.payload.shell === "disabled") return null;
+  return `through \`${formatMcpToolRef(ctx.agentId, "shell")}\` (your own write tool cannot reach it; a copy anywhere else is never read)`;
+}
+
+/**
  * Every MCP tool name `text` references, parsed with the same naming scheme
  * `formatMcpToolRef` emits. Deliberately lives next to that function so the
  * producer and the parser cannot drift apart.

@@ -1060,6 +1060,7 @@ export async function main(): Promise<MainResult> {
     snapshotGitHooks(process.cwd());
 
     const agentPromise = agent.run({
+      agentId,
       payload,
       deadlineAt,
       resolvedModel,
