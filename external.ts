@@ -44,7 +44,7 @@ export function runFileEditPath(ctx: {
 }): string | null {
   if (ctx.agentId !== "codex") return "with your native file tools";
   if (ctx.payload.shell === "disabled") return null;
-  return `through \`${formatMcpToolRef(ctx.agentId, "shell")}\` (your own write tool cannot reach it; a copy anywhere else is never read)`;
+  return `through \`${formatMcpToolRef(ctx.agentId, "shell")}\`, which can write it although it is outside your writable workspace (a copy anywhere else is never read)`;
 }
 
 /**
