@@ -230,19 +230,25 @@ function hasNonOpenAIAuth(): boolean {
 }
 
 export function resolveAgent(ctx: ResolveAgentInput): Agent {
-  // 1. explicit env var override (escape hatch). deliberately NOT gated on the
+  // 1. proxy runs are OpenRouter-served; only opencode speaks that provider. this outranks
+  //    even the override below: any other harness dies on a key the run doesn't hold.
+  const envAgent = process.env.PULLFROG_AGENT?.trim();
+  if (ctx.proxyModel) {
+    if (envAgent && envAgent !== "opencode") {
+      log.warning(`» PULLFROG_AGENT=${envAgent} can't serve ${ctx.proxyModel} — running opencode`);
+    }
+    return agents.opencode;
+  }
+
+  // 2. explicit env var override (escape hatch). deliberately NOT gated on the
   //    server's verdict: an operator who sets PULLFROG_AGENT in their own workflow is
   //    asking for a specific harness, which is what the escape hatch is for.
-  const envAgent = process.env.PULLFROG_AGENT?.trim();
   if (envAgent) {
     if (envAgent in agents) {
       return agents[envAgent as keyof typeof agents];
     }
     log.warning(`» unknown PULLFROG_AGENT="${envAgent}" — falling through to auto-select`);
   }
-
-  // 2. proxy runs are OpenRouter-served; only opencode speaks that provider.
-  if (ctx.proxyModel) return agents.opencode;
 
   // 3. Bedrock routing: when BEDROCK_MODEL_ID is the resolved model, route
   //    Anthropic IDs through claude-code (which supports Bedrock natively
