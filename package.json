@@ -1,6 +1,6 @@
 {
   "name": "pullfrog",
-  "version": "0.1.151",
+  "version": "0.1.152",
   "cliContractVersion": "1",
   "type": "module",
   "bin": {
