@@ -10,12 +10,14 @@ import {
   resolveCliModel,
   stripProviderPrefix,
 } from "../models.ts";
+import type { ToolState } from "../toolState.ts";
 import { resolveAgent } from "./agent.ts";
 import { apiFetch } from "./apiFetch.ts";
 import {
   buildSecretsUnavailableError,
   CredentialPoolRefusedError,
   type RefusedCredential,
+  subscriptionLimits,
 } from "./apiKeys.ts";
 import { log } from "./cli.ts";
 import {
@@ -162,6 +164,7 @@ export function resolvePoolModel(input: { codexAgent: boolean; shell: ShellPermi
 
 export async function selectConfiguredCredential(input: {
   ctx: RunContextData;
+  toolState: ToolState;
   model: string | undefined;
 }) {
   const access = input.ctx.credentialAccess;
@@ -202,6 +205,7 @@ export async function selectConfiguredCredential(input: {
     const verdict = value ? await probe({ ...selected, value, model }) : UNSENDABLE;
     if (selected.receipt) await reportVerdict({ receipt: selected.receipt, verdict });
     if (usable(verdict)) {
+      input.toolState.skippedLimit = subscriptionLimits(refused)[0];
       activate({ names, ...selected, model });
       if (option.candidate) log.info(`» selected ${option.name} from ${from}`);
       return true;
@@ -212,7 +216,7 @@ export async function selectConfiguredCredential(input: {
       verdict,
       unsendable: !value,
     });
-    log.info(`» ${option.name} from ${from} unavailable; trying the next credential`);
+    log.info(`» ${option.name} from ${from} is ${verdict.status}; trying the next credential`);
   }
   throw new CredentialPoolRefusedError({
     model,

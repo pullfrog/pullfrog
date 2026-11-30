@@ -9,6 +9,7 @@ import {
   type ProgressCommentType,
   parseProgressComment,
 } from "./utils/progressComment.ts";
+import type { SubscriptionLimit } from "./utils/subscriptionProbe.ts";
 import type { TodoTracker } from "./utils/todoTracking.ts";
 
 export type BackgroundProcess = {
@@ -303,6 +304,8 @@ export interface ToolState {
   // surfaces the same agent-side context the harness's own catch path returns
   // via `result.error`. see `utils/agentHangReport.ts`.
   agentDiagnostic?: AgentDiagnostic | undefined;
+  /** the subscription out of quota, soonest to reset, that the credential pool passed over for the one it activated. */
+  skippedLimit?: SubscriptionLimit | undefined;
   /**
    * a `PATCH /api/workflow-run/:id` came back 404 — Pullfrog neither claimed a
    * reservation for the run nor recorded it as a custom run, which is permanent for

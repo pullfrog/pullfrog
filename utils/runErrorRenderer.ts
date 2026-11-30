@@ -31,7 +31,10 @@
  *      often carry 401 status codes that `isApiKeyAuthError` would otherwise
  *      mis-classify.
  *
- *   2a. Provider usage limit (#1474) — a capped subscription window or a
+ *   2a. A ChatGPT plan that lacks the model (#1763) — OpenAI refuses the first
+ *      call. Checked beside the routable-endpoint refusal: no key is at fault.
+ *
+ *   2b. Provider usage limit (#1474) — a capped subscription window or a
  *      configured workspace limit; "wait or raise it", never "top up".
  *
  *   3. API-key auth error — `isApiKeyAuthError` sniffs the raw error string
@@ -75,6 +78,7 @@ import {
   providerLink,
   ROUTER_UNFUNDED_MARKER,
   repoConsoleUrl,
+  resetClause,
   SECRETS_UNAVAILABLE_MARKER,
   TRIAL_SPENT_MARKER,
 } from "./apiKeys.ts";
@@ -83,6 +87,7 @@ import { DISCORD_LINK, renderFailure } from "./failureBody.ts";
 import { MODEL_ACCESS_MARKER } from "./modelAccess.ts";
 import { PROVIDER_DASHBOARDS } from "./providerDashboards.ts";
 import {
+  chatgptPlanRefusal,
   extractProviderId,
   findAnthropicSpendCap,
   isOpenRouterKeyLimitExceeded,
@@ -95,6 +100,7 @@ import {
   PROVIDER_USAGE_LIMIT_LABEL,
 } from "./providerErrors.ts";
 import { subscriptionFor } from "./subscriptionCredentials.ts";
+import type { SubscriptionLimit } from "./subscriptionProbe.ts";
 
 export type RenderedRunError = {
   summary: string;
@@ -114,6 +120,8 @@ type RenderRunErrorInput = {
   credential?: AgentCredential | undefined;
   /** the run was served by the account's free trial credits. */
   trial?: boolean | undefined;
+  /** the subscription out of quota, soonest to reset, that the credential pool passed over for the one it activated. */
+  skippedLimit?: SubscriptionLimit | undefined;
   /** why opencode's live model catalog could not be downloaded, leaving it on its build-time snapshot. */
   modelsCatalogFailure?: string | undefined;
 };
@@ -148,7 +156,8 @@ function isContextOverflowError(message: string): boolean {
     /Prompt is too long/i.test(message) ||
     /Input exceeds context window/i.test(message) ||
     /maximum context length is \d+ tokens/i.test(message) ||
-    /Session too large to compact/i.test(message)
+    /Session too large to compact/i.test(message) ||
+    /Autocompact is thrashing/i.test(message)
   );
 }
 
@@ -433,6 +442,19 @@ function formatZenFreeTierGate(ctx: RenderContext): string {
   });
 }
 
+/** the quota probe passes a plan that lacks the model, so a run reaches one only by asking for it. */
+function formatChatgptPlanRefusal(ctx: RenderContext, params: { model: string }): string {
+  const limit = ctx.skippedLimit;
+  return renderFailure({
+    headline: `The ChatGPT plan this run used doesn't include \`${params.model}\`.`,
+    detail: limit
+      ? `It ran on that subscription because another one has hit its usage limit${resetClause(limit.resetAt)}. Re-trigger after it resets, or pick a model both plans include.`
+      : "Pick a model the plan includes, upgrade the plan, or disconnect the subscription to run on an API key.",
+    details: { summary: "OpenAI's response", text: ctx.errorMessage },
+    links: [pickModelLink(ctx.repo), providerLink(ctx.repo.owner)],
+  });
+}
+
 /** the unclassified fallback, shown as-is: the error is the only explanation there is. */
 function formatUnrecognized(ctx: RenderContext): string {
   return renderFailure({
@@ -499,6 +521,9 @@ function renderRunErrorBody(ctx: RenderContext): string {
   // routable-endpoint refusal, checked alongside the billing branch for the
   // same reason: it is user-fixable provider configuration.
   if (isProviderNoRoutableEndpoints(message)) return formatProviderNoRoutableEndpoints(ctx);
+
+  const unservedModel = chatgptPlanRefusal(message);
+  if (unservedModel) return formatChatgptPlanRefusal(ctx, { model: unservedModel });
 
   // a usage window, not a wallet or a key — ahead of the api-key branch for the
   // same reason the billing branch is.
@@ -633,10 +658,12 @@ function isHangMessage(message: string): boolean {
 export function isUsageLimitFailure(input: {
   errorMessage: string;
   agentDiagnostic: AgentDiagnostic | undefined;
+  skippedLimit: SubscriptionLimit | undefined;
 }): boolean {
   const message = input.errorMessage;
   if (isPreRendered(message) || isProviderBillingExhausted(message)) return false;
   if (isProviderNoRoutableEndpoints(message)) return false;
+  if (chatgptPlanRefusal(message)) return !!input.skippedLimit;
   if (isProviderUsageLimit(message) || isClaudeSessionLimitError(message)) return true;
   return (
     isHangMessage(message) &&

@@ -506,6 +506,7 @@ export async function main(): Promise<MainResult> {
       !payload.proxyModel &&
       (await selectConfiguredCredential({
         ctx: runContext,
+        toolState,
         model: resolvedModel,
       }));
 
@@ -540,6 +541,7 @@ export async function main(): Promise<MainResult> {
       if (!poolSelected)
         poolSelected = await selectConfiguredCredential({
           ctx: runContext,
+          toolState,
           model: resolvedModel,
         });
     }
@@ -1178,6 +1180,7 @@ export async function main(): Promise<MainResult> {
       model: toolState.model,
       credential: toolState.credential,
       trial: toolState.modelClamped?.reason === "trial",
+      skippedLimit: toolState.skippedLimit,
       modelsCatalogFailure: getModelsCatalogFailure(),
     });
     await writeRunErrorOutputs({ rendered, toolState });

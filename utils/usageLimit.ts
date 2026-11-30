@@ -1,9 +1,14 @@
 import type { ToolContext } from "../mcp/server.ts";
-import { stripProviderPrefix } from "../models.ts";
+import {
+  CLAUDE_CODE_ONLY_CREDENTIALS,
+  getProviderGatewayUrl,
+  stripProviderPrefix,
+} from "../models.ts";
 import type { ToolState } from "../toolState.ts";
-import { CredentialPoolRefusedError } from "./apiKeys.ts";
+import { CredentialPoolRefusedError, subscriptionLimits } from "./apiKeys.ts";
 import { log } from "./cli.ts";
 import { patchWorkflowRunFields } from "./patchWorkflowRunFields.ts";
+import { chatgptPlanRefusal } from "./providerErrors.ts";
 import { isUsageLimitFailure } from "./runErrorRenderer.ts";
 import { subscriptionFor, subscriptionNameSchema } from "./subscriptionCredentials.ts";
 import { probeSubscription } from "./subscriptionProbe.ts";
@@ -27,26 +32,29 @@ export async function reportUsageLimit(ctx: ReportCtx, error: unknown): Promise<
 /** null unless the run died on a usage limit; else when each window it hit resets, if the provider says. */
 async function usageLimitResets(ctx: ReportCtx, error: unknown) {
   if (error instanceof CredentialPoolRefusedError) {
-    const resets = error.refused.flatMap((credential) =>
-      credential.verdict.status === "exhausted" &&
-      subscriptionNameSchema.safeParse(credential.name).success
-        ? [credential.verdict.resetAt]
-        : []
-    );
+    const resets = subscriptionLimits(error.refused).map((limit) => limit.resetAt);
     return resets.length ? resets : null;
   }
   const errorMessage = error instanceof Error ? error.message : String(error);
   const agentDiagnostic = ctx.toolState.agentDiagnostic;
-  if (!isUsageLimitFailure({ errorMessage, agentDiagnostic })) return null;
+  const skippedLimit = ctx.toolState.skippedLimit;
+  if (!isUsageLimitFailure({ errorMessage, agentDiagnostic, skippedLimit })) return null;
+  if (chatgptPlanRefusal(errorMessage)) return [skippedLimit?.resetAt];
   return [await probeReset(ctx.toolState)];
 }
 
 /** a limit hit mid-run names its reset only in prose, so ask the subscription, as the pool does at startup. */
 async function probeReset(toolState: ToolState): Promise<Date | undefined> {
-  if (toolState.credential !== "subscription" || !toolState.model) return undefined;
+  if (!toolState.model) return undefined;
   const name = subscriptionNameSchema.safeParse(subscriptionFor(toolState.model)?.env);
   const value = name.success ? process.env[name.data] : undefined;
   if (!name.success || !value) return undefined;
+  // opencode never reports its credential. with no gateway it takes a subscription over a key, Claude's aside
+  const onSubscription =
+    toolState.agent === "opencode"
+      ? !getProviderGatewayUrl(toolState.model) && !CLAUDE_CODE_ONLY_CREDENTIALS.includes(name.data)
+      : toolState.credential === "subscription";
+  if (!onSubscription) return undefined;
   const model = stripProviderPrefix(toolState.model);
   const verdict = await probeSubscription({ name: name.data, value, model });
   return verdict.status === "exhausted" ? verdict.resetAt : undefined;

@@ -47,6 +47,8 @@ export type ProbeVerdict =
   | { status: "rejected"; detail: string }
   | { status: "exhausted"; detail: string; resetAt: Date | undefined; plan?: string | undefined };
 
+export type SubscriptionLimit = Extract<ProbeVerdict, { status: "exhausted" }>;
+
 const unknown = { status: "unknown" } as const;
 
 export class SubscriptionCredentialError extends Error {}

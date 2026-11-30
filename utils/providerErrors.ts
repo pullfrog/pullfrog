@@ -290,6 +290,13 @@ export function isProviderNoRoutableEndpoints(text: string): boolean {
   return findProviderErrorMatch(text)?.label === PROVIDER_NO_ENDPOINTS_LABEL;
 }
 
+/** the model a ChatGPT account's plan doesn't include, when OpenAI refused the run over it (#1763). */
+export function chatgptPlanRefusal(text: string): string | undefined {
+  return /The '([^']+)' model is not supported when using Codex with a ChatGPT account/.exec(
+    text
+  )?.[1];
+}
+
 /**
  * OpenRouter's per-key ceiling, not an empty wallet. Topping up credits alone
  * will not clear it, so it needs a different headline and a second lever than

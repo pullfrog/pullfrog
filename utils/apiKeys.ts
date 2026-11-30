@@ -29,7 +29,7 @@ import {
   SUBSCRIPTION_CREDENTIALS,
   subscriptionFor,
 } from "./subscriptionCredentials.ts";
-import type { ProbeVerdict } from "./subscriptionProbe.ts";
+import type { ProbeVerdict, SubscriptionLimit } from "./subscriptionProbe.ts";
 import {
   GOOGLE_CLOUD_PROJECT_ENV,
   readProjectIdFromVertexServiceAccountJson,
@@ -957,6 +957,26 @@ export function buildCredentialPoolRefusedError(params: {
   });
 }
 
+/** the limits among these that lift on their own, soonest first: a subscription's does, an API key's doesn't. */
+export function subscriptionLimits(refused: RefusedCredential[]) {
+  const resetTime = (limit: SubscriptionLimit) =>
+    limit.resetAt?.getTime() ?? Number.MAX_SAFE_INTEGER;
+  return refused
+    .flatMap((credential) =>
+      credential.verdict.status === "exhausted" && SUBSCRIPTION_CREDENTIALS[credential.name]
+        ? [credential.verdict]
+        : []
+    )
+    .sort((a, b) => resetTime(a) - resetTime(b));
+}
+
+/** ", which resets at **…**", or nothing when the provider doesn't say. */
+export function resetClause(resetAt: Date | undefined) {
+  return resetAt
+    ? `, which resets at **${resetAt.toISOString().slice(0, 16).replace("T", " ")} UTC**`
+    : "";
+}
+
 /** the pool's refusal with the verdicts it rendered, so the run can tell an exhausted subscription from a dead key. */
 export class CredentialPoolRefusedError extends Error {
   readonly refused: RefusedCredential[];
@@ -973,10 +993,7 @@ function describeRefusal(params: { credential: RefusedCredential; owner: string;
   const dashboard = PROVIDER_DASHBOARDS[credentialProvider(credential.name)?.id ?? ""];
   const what = subscription ? `Your ${subscription.label}` : `Your \`${credential.name}\``;
   if (verdict.status === "exhausted" && subscription) {
-    const reset = verdict.resetAt
-      ? `, which resets at **${verdict.resetAt.toISOString().slice(0, 16).replace("T", " ")} UTC**`
-      : "";
-    return `${what} has hit its usage limit${reset}. Re-trigger after it resets, or add an API key for this provider, which Pullfrog falls back to automatically.`;
+    return `${what} has hit its usage limit${resetClause(verdict.resetAt)}. Re-trigger after it resets, or add an API key for this provider, which Pullfrog falls back to automatically.`;
   }
   if (verdict.status === "exhausted") {
     return `${what} is out of credit or quota. ${dashboard ? `[Add credit](${dashboard.billing})` : "Add credit"} with the provider, or raise its quota.`;
