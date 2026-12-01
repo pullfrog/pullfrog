@@ -683,7 +683,7 @@ export const opencode = agent({
     // cwd locally lands in repoDir.
     const env: NodeJS.ProcessEnv & { OPENCODE_DB: string } = {
       // V1's first request awaits an npm install of `@opencode-ai/plugin` into every config dir,
-      // and npm waits 5 min a request: a stalled registry hung each startup past 180s (#1769)
+      // and npm waits 5 min a request, so a registry that never answers holds startup past 180s (#1769)
       npm_config_fetch_timeout: "30000",
       npm_config_fetch_retries: "1",
       ...process.env,
