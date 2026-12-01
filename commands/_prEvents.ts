@@ -52,6 +52,15 @@ export const SERVER_POLL_WINDOW_MS = 20_000;
 export class PrEventsAuthError extends Error {}
 export class PrEventsAccessError extends Error {}
 
+/** GitHub rate-limited the caller's token; `headers` carries the server's `retry-after` (#1770). */
+class PrEventsRateLimitError extends Error {
+  headers: Headers;
+  constructor(headers: Headers) {
+    super(`GitHub rate limit reached for this token; retry in ${headers.get("retry-after")}s`);
+    this.headers = headers;
+  }
+}
+
 /** an answer no retry can improve: the token is bad, or the repo is not ours to
  * read. everything else is worth another attempt. */
 export function isTerminal(
@@ -99,6 +108,7 @@ export async function pollPrEvents(
         `repository ${ctx.owner}/${ctx.repo} not found or Pullfrog not installed on it.`
       );
     }
+    if (response.status === 429) throw new PrEventsRateLimitError(response.headers);
     if (!response.ok) {
       throw new Error(`pr-events returned ${response.status}`);
     }

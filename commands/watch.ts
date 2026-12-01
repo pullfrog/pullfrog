@@ -134,8 +134,11 @@ export async function runCli(input: { args: string[]; prog: string; showHelp: bo
   const poll = yes.query({
     run: (input: PrTarget & { token: string; cursor: string }) => pollPrEvents(input),
     name: "pr-events poll",
-    retry: (error, attempt) =>
-      isTerminal(error) ? -1 : yes.backoff([1000, 2000, 5000, 10_000, 15_000], attempt),
+    // a rate-limited token reopens when the server says, and no earlier retry can pass (#1770)
+    retry: (error, attempt) => {
+      const wait = yes.backoff([1000, 2000, 5000, 10_000, 15_000], attempt);
+      return isTerminal(error) || wait < 0 ? -1 : Math.max(wait, yes.retryAfterMs(error) ?? 0);
+    },
   });
 
   // daemon loop — the loop is the whole command. the query smooths transient
