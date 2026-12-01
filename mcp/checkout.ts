@@ -380,9 +380,12 @@ async function abortIfPullRequestMoved(args: {
  * or lag `head.sha` for over a day (#1527), and GitHub serves any commit in the repo network by
  * SHA, a fork's included. the ref is still fetched first, as every checkout always has.
  */
-async function fetchPrHeadBySha(pr: PrData, params: CheckoutPrBranchParams): Promise<void> {
+async function fetchPrHeadBySha(
+  pr: PrData,
+  params: CheckoutPrBranchParams & { tipOnly: string[] }
+): Promise<void> {
   await $gitFetchWithDeepen(
-    ["--no-tags", "origin", `+${pr.headSha}:refs/heads/pr-${pr.number}`],
+    ["--no-tags", ...params.tipOnly, "origin", `+${pr.headSha}:refs/heads/pr-${pr.number}`],
     { token: params.gitToken, refreshGitToken: params.refreshGitToken, signal: params.signal },
     `PR #${pr.number} head ${pr.headSha.slice(0, 7)}`
   );
@@ -429,6 +432,12 @@ export async function checkoutPrBranch(
 
   const isShallow =
     $("git", ["rev-parse", "--is-shallow-repository"], { log: false }).trim() === "true";
+  // a clone of one commit (actions/checkout's default) fetches a tip's whole ancestry without a
+  // depth, up to 5.5 min a Review; deeper clones keep theirs, since `--depth=1` would cut it (#1771)
+  const tipOnly =
+    isShallow && $("git", ["rev-list", "--count", "--all"], { log: false }).trim() === "1"
+      ? ["--depth=1"]
+      : [];
 
   const alreadyOnBranch = $("git", ["rev-parse", "HEAD"], { log: false }).trim() === pr.headSha;
   // `checkoutSha` is the head the safety net treats as reviewed, so checkout never sets it before
@@ -442,7 +451,7 @@ export async function checkoutPrBranch(
   // not send all necessary objects` (issue #656).
   log.debug(`» fetching base branch (${pr.baseRef})...`);
   await $gitFetchWithDeepen(
-    ["--no-tags", "origin", pr.baseRef],
+    ["--no-tags", ...tipOnly, "origin", pr.baseRef],
     { token: gitToken, refreshGitToken, signal },
     `base branch ${pr.baseRef}`
   );
@@ -475,7 +484,7 @@ export async function checkoutPrBranch(
       run: async () => {
         try {
           await $gitFetchWithDeepen(
-            ["--no-tags", "origin", `+pull/${pr.number}/head:${localBranch}`],
+            ["--no-tags", ...tipOnly, "origin", `+pull/${pr.number}/head:${localBranch}`],
             { token: gitToken, refreshGitToken, signal },
             `PR #${pr.number}`
           );
@@ -489,7 +498,7 @@ export async function checkoutPrBranch(
           await abortIfPullRequestMoved({ octokit, owner, repo: name, pr });
           // the commit exists even when the ref does not (#1523); a miss there keeps the #591 retry
           try {
-            await fetchPrHeadBySha(pr, params);
+            await fetchPrHeadBySha(pr, { ...params, tipOnly });
           } catch {
             throw e;
           }
@@ -508,7 +517,7 @@ export async function checkoutPrBranch(
       log.warning(
         `» pull/${pr.number}/head is at ${fetchedSha.slice(0, 7)} but the PR head is ${pr.headSha.slice(0, 7)}; fetching the head by SHA`
       );
-      await fetchPrHeadBySha(pr, params).catch((e: unknown) => {
+      await fetchPrHeadBySha(pr, { ...params, tipOnly }).catch((e: unknown) => {
         throw new Error(
           `pull/${pr.number}/head is stale (${fetchedSha.slice(0, 7)}, PR head ${pr.headSha.slice(0, 7)}) and fetching the head by SHA failed: ${e instanceof Error ? e.message : String(e)}`,
           { cause: e }
