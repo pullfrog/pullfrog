@@ -682,8 +682,9 @@ export const opencode = agent({
     // also pass PWD on the spawn env so any in-server tool that re-resolves
     // cwd locally lands in repoDir.
     const env: NodeJS.ProcessEnv & { OPENCODE_DB: string } = {
-      // V1's first request awaits an npm install of `@opencode-ai/plugin` into every config dir,
-      // and npm waits 5 min a request, so a registry that never answers holds startup past 180s (#1769)
+      // V1's first request awaits an npm install of `@opencode-ai/plugin` into every config dir. its audit
+      // walks ~12k published versions (minutes of CPU), and npm waits 5 min a request (#1769)
+      npm_config_audit: "false",
       npm_config_fetch_timeout: "30000",
       npm_config_fetch_retries: "1",
       ...process.env,
