@@ -11,6 +11,7 @@ import { fixDoubleEscapedString } from "../utils/fixDoubleEscapedString.ts";
 import { isPullfrog } from "../utils/isPullfrog.ts";
 import { countOutstandingPullfrogThreads } from "../utils/outstandingThreads.ts";
 import { patchWorkflowRunFields } from "../utils/patchWorkflowRunFields.ts";
+import { badgeHeadings, badgeInlineComment } from "../utils/severityBadge.ts";
 import { deleteProgressComment, retireProgressCommentForReview } from "./comment.ts";
 import { assertOwnTarget } from "./currentObject.ts";
 import type { ToolContext } from "./server.ts";
@@ -486,7 +487,7 @@ export const CreatePullRequestReview = type({
   ),
   approved: type.boolean
     .describe(
-      "a boolean. Set to true to submit as an approval. Use for `> ✅ No new issues found.` reviews where the PR is mergeable as-is and nothing in the body warrants code changes — approving also suppresses the Fix-button footer affordance so users don't dispatch a fix run on non-actionable feedback. Reserve approved: false for `> ℹ️ ...` (minor suggestions inline), `> [!IMPORTANT]` (recommended changes), and `> [!CAUTION]` (critical) reviews. Defaults to false (comment-only review). Mutually exclusive with request_changes. Approval is REJECTED while any unresolved Pullfrog review thread remains open on the PR (not just the latest commit's diff): resolve the threads the current code addresses (reply + resolve_review_thread) first, or submit a non-approving review if a real issue remains."
+      "a boolean. Set to true to submit as an approval. Use for `> ✅ No new issues found.` reviews and for `> ℹ️ ...` reviews whose findings are all non-blocking P2s. Reserve approved: false for `> [!IMPORTANT]` (a P1) and `> [!CAUTION]` (a P0) reviews. Defaults to false (comment-only review). Mutually exclusive with request_changes. Approval is REJECTED while any unresolved Pullfrog review thread remains open on the PR (not just the latest commit's diff): resolve the threads the current code addresses (reply + resolve_review_thread) first, or submit a non-approving review if a real issue remains."
     )
     .optional(),
   request_changes: type.boolean
@@ -579,7 +580,7 @@ export function CreatePullRequestReviewTool(ctx: ToolContext) {
           log.info(`dropping ${emptyComments.length} inline comment(s) with no text`);
           comments = comments.filter((c) => !emptyComments.includes(c));
         }
-        if (body) body = fixDoubleEscapedString(body);
+        if (body) body = badgeHeadings(fixDoubleEscapedString(body));
 
         // a review posts permanently and cannot be retracted by any tool we
         // expose, so a placeholder probe is unrecoverable. see
@@ -746,7 +747,7 @@ export function CreatePullRequestReviewTool(ctx: ToolContext) {
 
         type ReviewComment = NonNullable<typeof params.comments>[number];
         const reviewComments = comments.map((comment) => {
-          let commentBody = fixDoubleEscapedString(comment.body || "");
+          let commentBody = badgeInlineComment(fixDoubleEscapedString(comment.body || ""));
           if (comment.suggestion != null) {
             const suggestionBlock = "```suggestion\n" + comment.suggestion + "\n```";
             commentBody = commentBody ? commentBody + "\n\n" + suggestionBlock : suggestionBlock;
@@ -1188,9 +1189,10 @@ async function publishDraftReview(
   try {
     // Fix buttons are suppressed on approving reviews — those are mergeable
     // by definition (the `> ✅ No new issues found.` tier, with no inline
-    // comments), so dispatching a fix run would be a UX trap.
+    // comments), so dispatching a fix run would be a UX trap. a `> ℹ️` review
+    // approves with non-blocking findings in its body, so it keeps one.
     const customParts: string[] = [];
-    if (!opts.approved) {
+    if (!opts.approved || opts.body.trimStart().startsWith("> ℹ️")) {
       const apiUrl = getApiUrl();
       if (opts.hasComments) {
         const fixAllUrl = `${apiUrl}/trigger/${ctx.repo.owner}/${ctx.repo.name}/${params.pull_number}?action=fix&review_id=${pending.data.id}`;

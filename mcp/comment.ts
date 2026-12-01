@@ -470,7 +470,7 @@ export function ReportProgressTool(ctx: ToolContext) {
         if (await isAwaitingApproval(ctx)) {
           throw new Error(
             "no_review_needed refused: Pullfrog holds no approval on this PR (a push dismissed it, or no review has approved it) and none of its findings is open, so skipping the review leaves the PR unapproved. " +
-              `submit \`${formatMcpToolRef(ctx.agentId, "create_pull_request_review")}\` instead: approve unless an earlier Pullfrog concern, inline or in a review body, still stands, and otherwise name it in a non-approving review.`
+              `submit \`${formatMcpToolRef(ctx.agentId, "create_pull_request_review")}\` instead: approve unless an earlier Pullfrog P0 or P1 concern, inline or in a review body, still stands, and otherwise name it in a non-approving review.`
           );
         }
         ctx.toolState.noReviewNeededSha = primaryRepoState(ctx.toolState).checkoutSha;

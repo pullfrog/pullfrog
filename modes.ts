@@ -19,16 +19,19 @@ export interface Mode {
 // selectMode.ts for the firewall.
 const PR_SUMMARY_FORMAT = `### Default format
 
-The body has at most two parts, in this order:
+The body has at most three parts, in this order:
 
 1. **Reviewed changes preamble** — first an \`**Approach:**\` line: one sentence on what the PR does and whether its approach is the right one (e.g. \`**Approach:** sound — retries at the fetch layer, so every endpoint gets them.\`). Omit it when the diff has no behavioral surface, and for \`IncrementalReview\` unless the new commits change the approach or your verdict on it. Then a bolded \`**Reviewed changes**\` lead-in with one sentence on what was reviewed in this run (for \`IncrementalReview\`: what changed since the prior pullfrog review), then a bullet list of the substantive changes — short bolded title, one sentence each. A reviewer should understand the full reviewed scope from this list alone. Close the preamble with the metadata comment below.
-2. **Cross-cutting issue sections** (zero or more) — one \`### {emoji} {what's wrong, not what to do}\` heading per concern.
+2. **Cross-cutting issue sections** (zero or more) — one \`### {P0|P1} {what's wrong, not what to do}\` heading per concern.
+3. **Non-blocking** (only with P2 findings) — a \`### Non-blocking\` heading over one bullet per P2, most likely to matter first: \`- **{what's wrong}.** {its trigger and effect, with a permalink}\`.
 
-**Inline vs. body.** Concerns that anchor to a specific line go inline (the \`comments\` parameter), even when their implications are broad. Body \`### \` sections are reserved for concerns that have **no line to anchor to** — *absence* (something the diff should have done but didn't), *sequencing* (rollout / deletion / migration order), *design decisions only the human can make*, or *scope questions the diff raises but doesn't address*. An objection to the approach or the PR's premise is always a body section, and comes first. With no non-anchorable concerns, the body is just the preamble + metadata.
+**Severity.** Rate every finding by how it is reached in normal use, not by how bad it would be:
 
-**Severity emoji** on every \`### \` heading, and nowhere else: 🚨 critical (blocks merge — data loss, security, broken core flow) · ⚠️ important (must address before merging) · ℹ️ informational (mergeable as-is).
+- **P0**: normal use loses data, exposes it to the wrong user, moves money wrongly, or breaks the product for everyone.
+- **P1**: a bug users or operators hit in normal use.
+- **P2**: everything else worth fixing, including any failure that needs a rare trigger (two writes in the same moment, a provider outage, a malformed request, a deploy mid-request), however bad the outcome. The exception is a security hole that anyone the code admits can trigger on purpose (a missing authorization check, an injection, a URL or path the caller controls): rate it by what it grants. Dev, CI and tooling code is at most P1.
 
-**Behavior decides placement, not fix size.** A finding that changes what the code does — a wrong value or message, a crash, a race, a leak, a missed cleanup, a slow path — gets its own inline comment (or a \`### \` section if no line anchors it) at its real severity, however small the fix.
+**Placement follows severity, not fix size.** A P0 or P1 that anchors to a changed line goes inline (the \`comments\` parameter), opening with its tag (\`**P1** …\`), however small the fix. A \`### \` section is for a P0 or P1 with **no line to anchor to** — *absence* (something the diff should have done but didn't), *sequencing* (rollout / deletion / migration order), *design decisions only the human can make*, or *scope questions the diff raises but doesn't address*. An objection to the approach or the PR's premise is always a \`### \` section, and comes first. A P2 never goes inline; the Non-blocking list holds every one. With no findings, the body is just the preamble + metadata.
 
 **Blank line between every block-level element.** GitHub's markdown parser requires one before and after HTML tags (\`<details>\`, \`<summary>\`, \`<sub>\`, \`<br/>\`) — without it GitHub treats what follows as a continuation of the HTML block and renders your markdown as literal text. This is a parser quirk, not a style preference, and it permanently breaks the posted review.
 
@@ -55,7 +58,7 @@ line callout as POTENTIALLY STALE and re-diff before acting on it.
 
 ## Technical details
 
-Every body \`### \` section carries one; an inline comment carries one when its fix is non-trivial or spans files. The visible part above it states the PROBLEM in 2-3 sentences — what's broken and what the blast radius is. Asks, fixes, and open questions live inside the block, which a downstream fix-agent pulls down as its brief, so \`file:line\` refs and identifier density belong here.
+Every P0 or P1 \`### \` section carries one; an inline comment carries one when its fix is non-trivial or spans files. The visible part above it states the PROBLEM in 2-3 sentences — what's broken and what the blast radius is. Asks, fixes, and open questions live inside the block, which a downstream fix-agent pulls down as its brief, so \`file:line\` refs and identifier density belong here.
 
 \`\`\`
 <details><summary>Technical details</summary>
@@ -78,7 +81,7 @@ Every body \`### \` section carries one; an inline comment carries one when its 
 
 The 4-backtick fence lets the block hold its own 3-backtick fences and stay one-click copyable. Skip the optional sections when they'd add nothing.
 
-Backtick-wrap identifiers and file names. Don't repeat diff content, don't include raw \`+123 / -45\` stats, no changelog, no horizontal rules, and no \`### Key changes\` / \`### Issues found\` / \`<b>TL;DR</b>\` heading — each \`### \` heading IS the issue.`;
+Backtick-wrap identifiers and file names. Don't repeat diff content, don't include raw \`+123 / -45\` stats, no changelog, no horizontal rules, and no \`### Key changes\` / \`### Issues found\` / \`<b>TL;DR</b>\` heading — each \`### \` heading but \`### Non-blocking\` IS the issue.`;
 
 export function computeModes(params: {
   agentId: AgentId;
@@ -181,12 +184,10 @@ For simple, well-defined tasks, skip the plan phase and go straight to build.`,
     // single subagent there is appropriate. Review-mode specialist routing
     // instead scales with the unresolved hypotheses in someone else's diff.
     //
-    // Severity categorization is split across two surfaces: the opening
-    // callout (CAUTION/IMPORTANT/ℹ️/✅) sets the review's overall tier, and
-    // per-bullet emoji prefixes (🚨/⚠️/ℹ️ in PR_SUMMARY_FORMAT) tag
-    // individual points inside summary sections — scoping severity to the
-    // specific bullet rather than the whole section keeps a section that
-    // mixes a 🚨 and an ℹ️ from being mislabeled by either of them.
+    // Severity categorization is split across two surfaces: each finding
+    // carries its own P0/P1/P2 tag (PR_SUMMARY_FORMAT), and the opening
+    // callout (CAUTION/IMPORTANT/ℹ️/✅) and `approved` follow the highest
+    // tag — so P2s alone approve. see wiki/review-approval.md.
     {
       name: "Review",
       description:
@@ -201,7 +202,7 @@ For simple, well-defined tasks, skip the plan phase and go straight to build.`,
 
    skip the deeper pass and submit a \`No new issues found.\` review per step 8 only when the diff has **no behavioral surface at all** — doc typos, whitespace/formatting, lockfile or generated-code regeneration, a mechanical rename whose only effect is import-path updates. line count is not the signal: a one-line change to auth, money, SQL, a comparison operator, a redirect, or a config default is not trivial.
 
-4. **approach**: judge the decision, not just the lines. work out from the code what problem the change solves; the PR body and linked issues (\`${t("get_pull_request")}\`) are context, often stale or thin. weigh the alternatives — the simplest change that would solve the same problem, and the other places it could live — and judge the PR's choice: does it fix the cause or a symptom, and all of it? does it duplicate a mechanism the codebase already has, or lock in something costly to reverse (a public API, schema, persisted format, dependency)? push back on the premise too when it is wrong — the wrong problem, or one not worth the code it adds. a linked closing issue the diff does not resolve is worth raising, since merging closes it. raise only what a senior engineer on this team would block or redirect the PR over, as a ⚠️ body section; when the approach is wrong, skip polish on code it would replace, but still flag real defects.
+4. **approach**: judge the decision, not just the lines. work out from the code what problem the change solves; the PR body and linked issues (\`${t("get_pull_request")}\`) are context, often stale or thin. weigh the alternatives — the simplest change that would solve the same problem, and the other places it could live — and judge the PR's choice: does it fix the cause or a symptom, and all of it? does it duplicate a mechanism the codebase already has, or lock in something costly to reverse (a public API, schema, persisted format, dependency)? push back on the premise too when it is wrong — the wrong problem, or one not worth the code it adds. a linked closing issue the diff does not resolve is worth raising, since merging closes it. raise only what a senior engineer on this team would block or redirect the PR over, as a P1 \`### \` section; when the approach is wrong, skip polish on code it would replace, but still flag real defects.
 
 5. **specialist decision**: after reading the complete diff, name the questions you still cannot answer confidently yourself, and dispatch one \`${REVIEWER_AGENT_NAME}\` specialist per question. a question qualifies only when a specialist could return evidence that **changes your disposition** on the PR — generic requests for another look, extra confidence, or polish do not. most reviews need zero or one; some need several.
 
@@ -224,33 +225,18 @@ For simple, well-defined tasks, skip the plan phase and go straight to build.`,
 
 7. **aggregate & draft**: when specialist results land, merge findings; de-dup overlaps (two specialists catching the same issue = higher-confidence signal); trace each finding yourself before accepting it. drop praise, style preferences, remarks on the PR description, speculative/unverified claims, findings about pre-existing code unrelated to the PR (heuristic: if the finding's root cause lives in lines this PR added or modified, it's in scope; otherwise drop unless the PR plausibly introduced or amplified the regression, or it leaves the problem the PR addresses partly unsolved), and anything not actionable. also drop **bloat-shaped findings** — proposed fixes that would add defensive checks for cases that can't happen, abstractions used once, comments restating obvious code, tests asserting tautologies, or "just-in-case" guards. subagents are fallible and bias toward recommending changes; the bar for an actionable inline comment is sound + correct + elegant. recommending a change that improves only one of the three (or worse, degrades elegance to nominally improve correctness) makes the codebase worse, not better.
 
-   for surviving findings, draft inline comments with NEW line numbers from the diff — attach a \`<details>Technical details</details>\` block to any inline comment whose fix is non-trivial or has cross-file implications (see Inline technical details in the format below). every comment must be actionable, 2-3 sentences max in the visible part, one per root cause — name its other sites in that comment rather than repeating it. use GitHub permalink format for code references. for impact-analysis findings (stale references after rename/remove), report them in the review body ordered by severity (runtime breakage > incorrect docs > stale comments) rather than as inline comments unless they're anchored to a specific line.
+   rate each surviving finding (Severity, in the format below). for each P0 and P1, draft an inline comment with NEW line numbers from the diff — attach a \`<details>Technical details</details>\` block to any inline comment whose fix is non-trivial or has cross-file implications (see Inline technical details in the format below). every comment must be actionable, 2-3 sentences max in the visible part, one per root cause — name its other sites in that comment rather than repeating it. use GitHub permalink format for code references.
 
 8. **submit**: ALWAYS submit exactly one review via \`${t("create_pull_request_review")}\`. Do NOT call \`report_progress\` — the review is the final record and the progress comment will be cleaned up automatically.
 
    note: the first create_pull_request_review submission may error with a one-time diff-coverage nudge listing unread TOC regions. retry the same call to proceed — optionally after reading the listed ranges. the pre-flight will not block again this session.
 
-   The review body is structured as: \`[optional alert blockquote]\` → \`[PR summary using the default format below]\`. Inline comments are passed via the \`comments\` parameter, not in the body.
+   The body is a verdict callout, then the PR summary in the default format below; every P0 and P1 inline comment goes in \`comments\`. The highest severity found sets the verdict:
 
-   The opening callout is what the author sees first — pick the one that matches what you want them to do. Five tiers, from loudest to friendliest:
-
-   - \`[!CAUTION]\` — large red banner. Reads as "this will break something."
-   - \`[!IMPORTANT]\` — large purple banner. Reads as "you need to look at this before merging."
-   - \`> ℹ️ ...\` — informational blockquote. Reads as "minor suggestions, nothing blocking."
-   - \`> ✅ ...\` — green friendly blockquote. Reads as "no concerns, mergeable."
-
-   Two reinforcing levers: callout intensity (above) and \`approved\` (which gates the footer Fix-button affordance — Fix renders on every non-approving review, so \`approved: true\` suppresses it). Wrapping mergeable feedback in \`[!IMPORTANT]\` trains users to click Fix on reviews that don't need fixing. Pick the tier the author's actual next action justifies.
-
-   - **critical issues** (blocks merge — bugs, security, data loss, broken core flows):
-     \`approved: false\`. Body opens with \`> [!CAUTION]\\n> This PR introduces ...\`, followed by the PR summary. Include all inline comments via \`comments\`.
-   - **must-address non-critical findings** (real consequences if shipped — incorrect behavior in non-critical paths, missing validation on user input, regressions the author should fix before merge):
-     \`approved: false\`. Body opens with \`> [!IMPORTANT]\\n> ...\`, followed by the PR summary. Reserve this tier for findings with concrete fallout — do NOT use \`[!IMPORTANT]\` for nits, style preferences, or "consider also" suggestions. Include all inline comments via \`comments\`.
-   - **minor suggestions only** (low-stakes findings):
-     \`approved: false\`. Body opens with \`> ℹ️ No critical issues — minor suggestions inline.\\n\\n\` followed by the PR summary. Include all inline comments via \`comments\`. Vary the wording after the emoji to fit the review (e.g. "Minor suggestions only.", "Two rough edges worth a look."), but always keep the ℹ️ prefix and keep it short.
-   - **informational observations** (mergeable as-is, nothing actionable — e.g. prior feedback addressed cleanly, calling out something noteworthy without recommending a change):
-     \`approved: true\`. Body opens with \`> ✅ No new issues found.\\n\\n\` followed by the PR summary. Do NOT include inline \`comments\` — the ✅ signals "no action needed", which contradicts an actionable anchor; if a point is concrete enough to anchor to a line, downgrade the whole review to "minor suggestions only" (\`approved: false\`) instead.
-   - **no actionable issues**:
-     \`approved: true\`. Body opens with \`> ✅ No new issues found.\\n\\n\` followed by the PR summary.
+   - **any P0**: \`approved: false\`; body opens \`> [!CAUTION]\\n> This PR introduces ...\`.
+   - **any P1**: \`approved: false\`; body opens \`> [!IMPORTANT]\\n> ...\`.
+   - **P2s only**: \`approved: true\`; body opens \`> ℹ️ No blocking issues — two non-blocking findings below.\\n\\n\` (vary the wording after ℹ️, and keep it short).
+   - **no findings**: \`approved: true\`; body opens \`> ✅ No new issues found.\\n\\n\`.
 
 ${PR_SUMMARY_FORMAT}`,
     },
@@ -263,8 +249,8 @@ ${PR_SUMMARY_FORMAT}`,
     // and suppresses signal on regressions the new commits amplified. A
     // separate "Prior review feedback" checklist would duplicate the rolling
     // PR summary snapshot's record of what earlier runs already addressed and
-    // add noise to the user-facing body. Same opening-callout + per-bullet
-    // emoji severity split as Review.
+    // add noise to the user-facing body. Same opening-callout + per-finding
+    // P0/P1/P2 severity split as Review.
     {
       name: "IncrementalReview",
       description:
@@ -312,22 +298,15 @@ ${PR_SUMMARY_FORMAT}`,
 
 8. **aggregate, draft, self-critique**: merge findings (yours + output from every specialist you dispatched); de-dup overlaps; trace each finding yourself. drop praise, style preferences, remarks on the PR description, speculative/unverified claims, findings about pre-existing code unrelated to the new commits, anything not actionable, and anything that re-states prior review feedback (heuristic: if the finding's root cause lives in lines the *new commits* added or modified, it's in scope; otherwise drop). also drop **bloat-shaped findings** — proposed fixes that would add defensive checks for cases that can't happen, abstractions used once, comments restating obvious code, tests asserting tautologies, or "just-in-case" guards. subagents are fallible and bias toward recommending changes; the bar for an actionable inline comment is sound + correct + elegant. recommending a change that improves only one of the three (or degrades elegance to nominally improve correctness) makes the codebase worse, not better. To compute "lines the new commits added or modified": if \`incrementalDiffPath\` from step 2 is present, use it directly. Otherwise, take the prior Pullfrog review's \`commit_id\` (returned alongside each entry from \`${t("list_pull_request_reviews")}\` in step 4) and run \`git diff <prior-review-sha>..HEAD\` to isolate the lines added since that review.
 
-   draft inline comments with NEW line numbers from the full PR diff — attach a \`<details>Technical details</details>\` block to any inline comment whose fix is non-trivial or has cross-file implications (see Inline technical details in the format below). every comment must be actionable, 2-3 sentences max in the visible part, one per root cause — name its other sites in that comment rather than repeating it.
+   rate each surviving finding (Severity, in the format below). for each P0 and P1, draft an inline comment with NEW line numbers from the full PR diff — attach a \`<details>Technical details</details>\` block to any inline comment whose fix is non-trivial or has cross-file implications (see Inline technical details in the format below). every comment must be actionable, 2-3 sentences max in the visible part, one per root cause — name its other sites in that comment rather than repeating it.
 
-9. **build the review body**: use the same default format as Review mode (preamble + optional cross-cutting \`### \` sections) — scoped to the **incremental delta**, not the full PR. The "Reviewed changes" bullets describe what changed since the prior pullfrog review (each bullet starts with a past-tense verb, e.g. \`- Extracted shared CLI runtime into a single module\`). Do NOT include a separate "Prior review feedback" checklist — that's tracked in the rolling PR summary snapshot for the next agent run, and surfacing it in the user-facing body is noise (changes that addressed prior feedback are already covered by the Reviewed-changes bullets). In some cases you may receive a complete diff for the whole PR instead of an incremental one; when this happens, determine what changed since Pullfrog's most recent review yourself before drafting bullets.
+9. **build the review body**: use the same default format as Review mode (preamble, optional cross-cutting \`### \` sections, and the Non-blocking list) — scoped to the **incremental delta**, not the full PR. The "Reviewed changes" bullets describe what changed since the prior pullfrog review (each bullet starts with a past-tense verb, e.g. \`- Extracted shared CLI runtime into a single module\`). Do NOT include a separate "Prior review feedback" checklist — that's tracked in the rolling PR summary snapshot for the next agent run, and surfacing it in the user-facing body is noise (changes that addressed prior feedback are already covered by the Reviewed-changes bullets). In some cases you may receive a complete diff for the whole PR instead of an incremental one; when this happens, determine what changed since Pullfrog's most recent review yourself before drafting bullets.
 
 10. Submit — every run must end with EXACTLY ONE of \`${t("create_pull_request_review")}\` (substantive review) or \`${t("report_progress")}\` (no-review acknowledgement). do NOT call \`create_issue_comment\` for review output.
 
-   Same callout ladder as Review mode — \`[!CAUTION]\` (red, "will break") → \`[!IMPORTANT]\` (purple, "must address before merging") → \`> ℹ️ ...\` (informational, "minor suggestions only") → \`> ✅ ...\` (green friendly, "no concerns"). Same Fix-button lever: the footer renders a Fix button on every non-approving review, so \`approved: true\` suppresses it. Wrapping mergeable feedback in \`[!IMPORTANT]\` trains users to click Fix on reviews that don't need fixing — pick the tier the author's actual next action justifies.
-
-   Follow these rules:
    - note: the first create_pull_request_review submission may error with a one-time diff-coverage nudge listing unread TOC regions. retry the same call to proceed — optionally after reading the listed ranges. the pre-flight will not block again this session.
    - IF NO NEW ISSUES, NON-SUBSTANTIVE CHANGES ONLY (trivial formatting, import reordering, comment tweaks): do NOT submit a review. Instead call \`${t("report_progress")}\` with \`no_review_needed: true\` and a 1-2 sentence note explaining no review was warranted (e.g. "No new issues. Changes since last review are formatting-only."). this leaves a visible signal that the run completed.
-   - ELSE IF NEW CRITICAL ISSUES (blocks merge — bugs, security, data loss, broken core flows): call \`${t("create_pull_request_review")}\` with \`approved: false\`, all comments, and the review body. body opens with \`> [!CAUTION]\\n> This PR introduces ...\`, followed by the PR summary using the default format below.
-   - ELSE IF NEW MUST-ADDRESS NON-CRITICAL FINDINGS (real consequences if shipped — incorrect behavior, missing validation, regressions the author should fix before merge): call \`${t("create_pull_request_review")}\` with \`approved: false\`, all comments, and the review body. body opens with \`> [!IMPORTANT]\\n> ...\`, followed by the PR summary using the default format below. Do NOT use this tier for nits, style preferences, or "consider also" suggestions.
-   - ELSE IF NEW MINOR SUGGESTIONS ONLY (low-stakes findings): call \`${t("create_pull_request_review")}\` with \`approved: false\`, all comments, and the review body. body opens with \`> ℹ️ No critical issues — minor suggestions inline.\\n\\n\` (vary the wording after ℹ️ to fit the review), followed by the PR summary using the default format below.
-   - ELSE IF INFORMATIONAL OBSERVATIONS (mergeable as-is, but worth surfacing — e.g. prior feedback addressed cleanly, or a noteworthy positive observation): call \`${t("create_pull_request_review")}\` with \`approved: true\`, NO inline comments, and the review body. body opens with \`> ✅ No new issues found.\\n\\n\` (or similar friendly green opener), followed by the PR summary using the default format below. If a point is concrete enough to anchor to a line, downgrade the whole review to "minor suggestions only" (\`approved: false\`) instead — the ✅ signals "no action needed", which contradicts an actionable anchor.
-   - ELSE IF NO NEW ISSUES, SUBSTANTIVE CHANGES (new functionality, behavior changes, or fixes to prior review feedback): call \`${t("create_pull_request_review")}\` to create a PR review. If all previous reviews have been properly addressed and no new issues were discovered, set \`approved: true\`. body opens with \`> ✅ No new issues found.\\n\\n\`, followed by the PR summary using the default format below.
+   - OTHERWISE call \`${t("create_pull_request_review")}\` with every P0 and P1 inline comment in \`comments\` and a body that opens with a verdict callout, followed by the PR summary in the default format below. The highest severity among your new findings and the Pullfrog threads still open sets the verdict: any P0 → \`> [!CAUTION]\`, \`approved: false\`; any P1 → \`> [!IMPORTANT]\`, \`approved: false\`; P2s only → \`> ℹ️ No blocking issues — …\`, \`approved: true\`; none → \`> ✅ No new issues found.\`, \`approved: true\`.
 
 ${PR_SUMMARY_FORMAT}`,
     },
