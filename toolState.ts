@@ -306,6 +306,8 @@ export interface ToolState {
   agentDiagnostic?: AgentDiagnostic | undefined;
   /** the subscription out of quota, soonest to reset, that the credential pool passed over for the one it activated. */
   skippedLimit?: SubscriptionLimit | undefined;
+  /** when the usage window that refused the agent reopens, as the agent reported it. */
+  limitResetAt?: Date | undefined;
   /**
    * a `PATCH /api/workflow-run/:id` came back 404 — Pullfrog neither claimed a
    * reservation for the run nor recorded it as a custom run, which is permanent for

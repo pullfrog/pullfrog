@@ -40,10 +40,11 @@ async function usageLimitResets(ctx: ReportCtx, error: unknown) {
   const skippedLimit = ctx.toolState.skippedLimit;
   if (!isUsageLimitFailure({ errorMessage, agentDiagnostic, skippedLimit })) return null;
   if (chatgptPlanRefusal(errorMessage)) return [skippedLimit?.resetAt];
-  return [await probeReset(ctx.toolState)];
+  // claude-code reports the window that refused it, which its preflight can pass (#1766)
+  return [ctx.toolState.limitResetAt ?? (await probeReset(ctx.toolState))];
 }
 
-/** a limit hit mid-run names its reset only in prose, so ask the subscription, as the pool does at startup. */
+/** an agent that reports no reset leaves only prose, so ask the subscription, as the pool does at startup. */
 async function probeReset(toolState: ToolState): Promise<Date | undefined> {
   if (!toolState.model) return undefined;
   const name = subscriptionNameSchema.safeParse(subscriptionFor(toolState.model)?.env);
@@ -57,5 +58,7 @@ async function probeReset(toolState: ToolState): Promise<Date | undefined> {
   if (!onSubscription) return undefined;
   const model = stripProviderPrefix(toolState.model);
   const verdict = await probeSubscription({ name: name.data, value, model });
-  return verdict.status === "exhausted" ? verdict.resetAt : undefined;
+  if (verdict.status === "exhausted") return verdict.resetAt;
+  log.info(`» ${name.data} probed ${verdict.status} after the agent hit its limit`);
+  return undefined;
 }

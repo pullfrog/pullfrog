@@ -207,7 +207,7 @@ export async function selectConfiguredCredential(input: {
     if (usable(verdict)) {
       input.toolState.skippedLimit = subscriptionLimits(refused)[0];
       activate({ names, ...selected, model });
-      if (option.candidate) log.info(`» selected ${option.name} from ${from}`);
+      if (option.candidate) log.info(`» selected ${option.name} from ${from} (${verdict.status})`);
       return true;
     }
     refused.push({

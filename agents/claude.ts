@@ -391,6 +391,11 @@ interface ClaudeAuthStatusEvent {
   type: "auth_status";
   [key: string]: unknown;
 }
+/** claude-code emits one on every change of the subscription's unified limit; `resetsAt` is epoch seconds. */
+interface ClaudeRateLimitEvent {
+  type: "rate_limit_event";
+  rate_limit_info?: { status?: string; resetsAt?: number };
+}
 
 type ClaudeEvent =
   | ClaudeSystemEvent
@@ -400,7 +405,8 @@ type ClaudeEvent =
   | ClaudeStreamEvent
   | ClaudeToolProgressEvent
   | ClaudeToolUseSummaryEvent
-  | ClaudeAuthStatusEvent;
+  | ClaudeAuthStatusEvent
+  | ClaudeRateLimitEvent;
 
 // ── runner ──────────────────────────────────────────────────────────────────────
 
@@ -414,6 +420,7 @@ type RunParams = {
   onActivityTimeout?: (() => void) | undefined;
   onToolUse?: ((event: { toolName: string; input: unknown }) => void) | undefined;
   onSystemEvent?: ((event: ClaudeSystemEvent) => void) | undefined;
+  onLimitRejected: (resetAt: Date) => void;
 };
 
 type ClaudeRunResult = AgentResult & { sessionId?: string | undefined };
@@ -731,6 +738,11 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
     tool_progress: () => {},
     tool_use_summary: () => {},
     auth_status: () => {},
+    rate_limit_event: (event: ClaudeRateLimitEvent) => {
+      const info = event.rate_limit_info;
+      if (info?.status === "rejected" && info.resetsAt)
+        params.onLimitRejected(new Date(info.resetsAt * 1000));
+    },
   };
 
   const recentStderr: string[] = [];
@@ -1478,6 +1490,9 @@ export const claude = agent({
       onActivityTimeout: ctx.onActivityTimeout,
       onToolUse: ctx.onToolUse,
       onSystemEvent: gateServer.trackTask,
+      onLimitRejected: (resetAt) => {
+        ctx.toolState.limitResetAt = resetAt;
+      },
       args: [...baseArgs, "-p", ctx.instructions.full],
     });
 
