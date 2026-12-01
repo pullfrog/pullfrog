@@ -7,7 +7,6 @@ import type { ToolState } from "../toolState.ts";
 import { apiFetch } from "./apiFetch.ts";
 import { log } from "./cli.ts";
 import {
-  countLines,
   createDiffCoverageState,
   type DiffCoverageState,
   getDiffCoverageBreakdown,
@@ -57,12 +56,18 @@ export { LEARNINGS_BUDGET, MAX_LEARNINGS_LENGTH, truncateAtLineBoundary };
 export const LEARNINGS_FILE_NAME = "pullfrog-learnings.md";
 export const XREPO_LEARNINGS_FILE_NAME = "pullfrog-xrepo-learnings.md";
 
+/** the files the agent edits for us (learnings, the PR summary), in a directory of their own so a
+ * harness can name exactly that writable: codex's `writable_roots`. */
+export function notesDir(tmpdir: string): string {
+  return join(tmpdir, "notes");
+}
+
 export function learningsFilePath(tmpdir: string): string {
-  return join(tmpdir, LEARNINGS_FILE_NAME);
+  return join(notesDir(tmpdir), LEARNINGS_FILE_NAME);
 }
 
 export function xrepoLearningsFilePath(tmpdir: string): string {
-  return join(tmpdir, XREPO_LEARNINGS_FILE_NAME);
+  return join(notesDir(tmpdir), XREPO_LEARNINGS_FILE_NAME);
 }
 
 /** seed the rolling learnings tmpfile with the verbatim DB body (or empty
@@ -104,7 +109,7 @@ export function trackLearningsReads(params: {
 }): DiffCoverageState {
   return createDiffCoverageState({
     diffPath: params.path,
-    totalLines: countLines({ content: params.body }),
+    content: params.body,
     tocEntries: params.headings.map((heading) => ({
       filename: heading.title,
       startLine: heading.startLine,
@@ -120,6 +125,7 @@ export function recordLearningsRead(toolState: ToolState, event: AgentToolUseEve
     state: toolState.learningsReads,
     toolName: event.toolName,
     input: event.input,
+    output: event.output,
     cwd: process.cwd(),
   });
   // a search or shell command naming the file shows it was consulted, though not which lines
@@ -167,8 +173,7 @@ function countBulletsMissing(params: { from: string; other: string }): number {
 }
 
 function describeReads(toolState: ToolState): string {
-  // codex reads files through its shell, which reports no file or line range
-  if (!toolState.learningsReads || toolState.agent === "codex") return "reads untracked";
+  if (!toolState.learningsReads) return "reads untracked";
   const coverage = getDiffCoverageBreakdown({ state: toolState.learningsReads });
   const sections = coverage.files.filter((section) => section.coveredLines > 0).length;
   const n = toolState.learningsLookups ?? 0;

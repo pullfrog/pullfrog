@@ -7,6 +7,7 @@ import {
 } from "./diffCoverage.ts";
 
 const diffPath = "/tmp/pr-1.diff";
+const blankLines = (count: number) => "\n".repeat(count - 1);
 const toc = `## Files (2)
 - src/a.ts → lines 5-10
 - yarn.lock → lines 12-20
@@ -19,7 +20,7 @@ describe("diff coverage line checker", () => {
   it("treats a Read offset of 0 as the first line", () => {
     const state = createDiffCoverageState({
       diffPath,
-      totalLines: 30,
+      content: blankLines(30),
       tocEntries,
     });
 
@@ -42,7 +43,7 @@ describe("diff coverage line checker", () => {
   it("treats ReadFile offsets as one based", () => {
     const state = createDiffCoverageState({
       diffPath,
-      totalLines: 30,
+      content: blankLines(30),
       tocEntries,
     });
 
@@ -65,7 +66,7 @@ describe("diff coverage line checker", () => {
   it("supports negative offsets from file end", () => {
     const state = createDiffCoverageState({
       diffPath,
-      totalLines: 30,
+      content: blankLines(30),
       tocEntries,
     });
 
@@ -100,11 +101,16 @@ describe("diff coverage line checker", () => {
   });
 
   it("carries forward coveragePreflightRan from a previous state across checkout refreshes", () => {
-    const previous = createDiffCoverageState({ diffPath, totalLines: 30, tocEntries });
+    const previous = createDiffCoverageState({ diffPath, content: blankLines(30), tocEntries });
     previous.coveragePreflightRan = true;
     previous.coveredRanges = [{ startLine: 5, endLine: 10 }];
 
-    const next = createDiffCoverageState({ diffPath, totalLines: 50, tocEntries, previous });
+    const next = createDiffCoverageState({
+      diffPath,
+      content: blankLines(50),
+      tocEntries,
+      previous,
+    });
 
     expect(next.coveragePreflightRan).toBe(true);
     // coveredRanges are tied to the previous diff content and must not leak forward
@@ -113,14 +119,14 @@ describe("diff coverage line checker", () => {
   });
 
   it("defaults coveragePreflightRan to false when no previous state is provided", () => {
-    const state = createDiffCoverageState({ diffPath, totalLines: 30, tocEntries });
+    const state = createDiffCoverageState({ diffPath, content: blankLines(30), tocEntries });
     expect(state.coveragePreflightRan).toBe(false);
   });
 
   it("computes per-file unread ranges from tracked reads", () => {
     const state = createDiffCoverageState({
       diffPath,
-      totalLines: 30,
+      content: blankLines(30),
       tocEntries,
     });
 

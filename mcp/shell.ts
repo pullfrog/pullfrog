@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { closeSync, existsSync, openSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { decode as toonDecode } from "@toon-format/toon";
 import { type } from "arktype";
 import { ensureBrowserDaemon } from "../utils/browser.ts";
 import { log } from "../utils/log.ts";
@@ -345,6 +346,14 @@ Output is capped at ${MAX_OUTPUT_CHARS} chars: if exceeded, only the tail is ret
       };
     }),
   });
+}
+
+/** what a `shell` call printed, from the result its caller got: TOON (handleToolSuccess), or `Error: …`. */
+export function shellCallOutput(result: string): string | undefined {
+  if (result.startsWith("Error: ")) return undefined;
+  const decoded = toonDecode(result);
+  if (typeof decoded !== "object" || decoded === null || !("output" in decoded)) return undefined;
+  return typeof decoded.output === "string" ? decoded.output : undefined;
 }
 
 export const KillBackgroundParams = type({

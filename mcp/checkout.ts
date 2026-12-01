@@ -9,7 +9,6 @@ import { primaryRepoState, type RepoToolState, requireRepoState } from "../toolS
 import { createChangeImpactArtifact } from "../utils/changeImpact.ts";
 import { log } from "../utils/cli.ts";
 import {
-  countLines,
   createDiffCoverageState,
   parseDiffTocEntries,
   parseIncrementalDiffEntries,
@@ -904,7 +903,7 @@ export function CheckoutPrTool(ctx: ToolContext) {
       ? undefined
       : createDiffCoverageState({
           diffPath: incrementalDiffPath ?? diffPath,
-          totalLines: countLines({ content: incrementalDiff ?? formatResult.content }),
+          content: incrementalDiff ?? formatResult.content,
           tocEntries: coverageEntries.filter((entry) => !GENERATED.test(entry.filename)),
           previous: primary.diffCoverage,
         });

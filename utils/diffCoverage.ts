@@ -1,4 +1,4 @@
-import { isAbsolute, normalize, resolve } from "node:path";
+import { basename, isAbsolute, normalize, resolve } from "node:path";
 
 export type DiffLineRange = {
   startLine: number;
@@ -33,6 +33,8 @@ export type DiffCoverageBreakdown = {
 
 export type DiffCoverageState = {
   diffPath: string;
+  /** the file's lines, to find which of them a shell command printed. */
+  lines: string[];
   totalLines: number;
   tocEntries: DiffTocEntry[];
   coveredRanges: DiffLineRange[];
@@ -94,13 +96,14 @@ export function parseIncrementalDiffEntries(params: { content: string }): DiffTo
 
 export function createDiffCoverageState(params: {
   diffPath: string;
-  totalLines: number;
+  content: string;
   tocEntries: DiffTocEntry[];
   previous?: DiffCoverageState | undefined;
 }): DiffCoverageState {
   return {
     diffPath: params.diffPath,
-    totalLines: params.totalLines,
+    lines: params.content.split("\n"),
+    totalLines: countLines({ content: params.content }),
     tocEntries: params.tocEntries,
     coveredRanges: [],
     // carry forward across checkout_pr refreshes so the nudge stays "once per
@@ -110,33 +113,134 @@ export function createDiffCoverageState(params: {
   };
 }
 
+/**
+ * count a read of the tracked file: a read tool's line range, or the lines any other tool printed
+ * from a call that names the file. codex has no read tool, and reads with `sed -n`, `nl | sed`,
+ * `python3` slices and more, so what came out is what counts, not how the command asked for it.
+ */
 export function recordDiffReadFromToolUse(params: {
   state: DiffCoverageState | undefined;
   toolName: string;
   input: unknown;
+  output?: string | undefined;
   cwd: string;
 }): boolean {
   const state = params.state;
   if (!state) return false;
-  if (!isReadTool(params.toolName)) return false;
+  const ranges = isReadTool(params.toolName)
+    ? readToolRanges({ state, input: params.input, cwd: params.cwd })
+    : printedRanges({ state, input: params.input, output: params.output });
+  if (ranges.length === 0) return false;
+  state.coveredRanges = mergeRangesList({ ranges: [...state.coveredRanges, ...ranges] });
+  return true;
+}
+
+function readToolRanges(params: {
+  state: DiffCoverageState;
+  input: unknown;
+  cwd: string;
+}): DiffLineRange[] {
   const readTarget = extractReadTarget({ input: params.input });
-  if (!readTarget) return false;
-
+  if (!readTarget) return [];
   const normalizedReadPath = normalizePath({ path: readTarget.path, cwd: params.cwd });
-  const normalizedDiffPath = normalize(state.diffPath);
-  if (normalizedReadPath !== normalizedDiffPath) return false;
-
+  if (normalizedReadPath !== normalize(params.state.diffPath)) return [];
   const range = resolveReadRange({
-    totalLines: state.totalLines,
+    totalLines: params.state.totalLines,
     offset: readTarget.offset,
     limit: readTarget.limit,
     startLine: readTarget.startLine,
     endLine: readTarget.endLine,
   });
-  if (!range) return false;
+  return range ? [range] : [];
+}
 
-  state.coveredRanges = mergeRanges({ ranges: state.coveredRanges, nextRange: range });
-  return true;
+/**
+ * the runs of the file's lines in a tool's output. a run starts at a printed line whose code occurs
+ * once in the file, and extends while the printed lines around it follow the file, so a `}` counts
+ * only inside a run. a run takes in the blank lines beside it, which a trimmed output drops.
+ */
+function printedRanges(params: {
+  state: DiffCoverageState;
+  input: unknown;
+  output: string | undefined;
+}): DiffLineRange[] {
+  const lines = params.state.lines;
+  const named = JSON.stringify(params.input ?? null).includes(basename(params.state.diffPath));
+  if (!params.output || !named) return [];
+  const printed = params.output.replace(/\n$/, "").split("\n");
+  const unique = uniqueLineIndex({ lines });
+  const ranges: DiffLineRange[] = [];
+  let at = 0;
+  while (at < printed.length) {
+    const anchor = anchorFor({ printed: printed[at], unique });
+    if (anchor === undefined) {
+      at++;
+      continue;
+    }
+    const fits = (offset: number) =>
+      printedAs({ printed: printed[at + offset], line: lines[anchor + offset] });
+    let before = 0;
+    while (at - before > 0 && anchor - before > 0 && fits(-before - 1)) before++;
+    let after = 0;
+    while (
+      at + after + 1 < printed.length &&
+      anchor + after + 1 < lines.length &&
+      fits(after + 1)
+    ) {
+      after++;
+    }
+    at += after + 1;
+    let first = anchor - before;
+    let last = anchor + after;
+    while (first > 0 && !codeOf(lines[first - 1])) first--;
+    while (last + 1 < lines.length && !codeOf(lines[last + 1])) last++;
+    ranges.push({ startLine: first + 1, endLine: last + 1 });
+  }
+  return ranges;
+}
+
+/** a line's code, without the `| old | new | ± |` gutter the formatted diff puts on it. */
+function codeOf(line: string): string {
+  return line.replace(/^\|[ \d]+\|[ \d]+\| [ +-] \| /, "").trim();
+}
+
+/** each code that occurs on exactly one line of the file, mapped to that line's index. */
+function uniqueLineIndex(params: { lines: string[] }): Map<string, number> {
+  const index = new Map<string, number>();
+  const repeated = new Set<string>();
+  for (const [line, text] of params.lines.entries()) {
+    const code = codeOf(text);
+    if (!code) continue;
+    if (index.has(code)) repeated.add(code);
+    index.set(code, line);
+  }
+  for (const code of repeated) index.delete(code);
+  return index;
+}
+
+/** the leading run of characters a command may print before a line's code: line numbers, `|`, `±`. */
+const GUTTER = /^[\s|+\-\d,:]*/;
+
+/** the line a printed line shows, when its code is unique in the file: tried at each point of its gutter. */
+function anchorFor(params: { printed: string; unique: Map<string, number> }): number | undefined {
+  const gutter = params.printed.match(GUTTER)?.[0].length ?? 0;
+  for (let start = 0; start <= gutter; start++) {
+    const line = params.unique.get(params.printed.slice(start).trim());
+    if (line !== undefined) return line;
+  }
+  return undefined;
+}
+
+/**
+ * whether a printed line shows this line of the file: all of it, or the part a `cut` or a slice kept.
+ * a blank one fits any line, since a `cut -c18-` blanks a short hunk header.
+ */
+function printedAs(params: { printed: string; line: string }): boolean {
+  const printed = params.printed.trim();
+  if (!printed || params.line.includes(printed)) return true;
+  // a reformatted gutter (`12,13 + code`): compare what is left, and a code of digits and signs alike
+  const shown = printed.replace(GUTTER, "");
+  return shown ? params.line.includes(shown) : !codeOf(params.line).replace(GUTTER, "");
 }
 
 export function getDiffCoverageBreakdown(params: {
@@ -276,13 +380,6 @@ function resolveReadRange(params: {
 function normalizePath(params: { path: string; cwd: string }): string {
   if (isAbsolute(params.path)) return normalize(params.path);
   return normalize(resolve(params.cwd, params.path));
-}
-
-function mergeRanges(params: {
-  ranges: DiffLineRange[];
-  nextRange: DiffLineRange;
-}): DiffLineRange[] {
-  return mergeRangesList({ ranges: [...params.ranges, params.nextRange] });
 }
 
 function mergeRangesList(params: { ranges: DiffLineRange[] }): DiffLineRange[] {

@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { ToolContext } from "../mcp/server.ts";
 import { apiFetch } from "./apiFetch.ts";
 import { log } from "./cli.ts";
+import { notesDir } from "./learnings.ts";
 import { patchWorkflowRunFields } from "./patchWorkflowRunFields.ts";
 
 /**
@@ -48,7 +49,7 @@ const MIN_SNAPSHOT_LENGTH = 60;
 const MAX_SNAPSHOT_LENGTH = 32_768;
 
 export function summaryFilePath(tmpdir: string): string {
-  return join(tmpdir, SUMMARY_FILE_NAME);
+  return join(notesDir(tmpdir), SUMMARY_FILE_NAME);
 }
 
 /** seed the summary file with previous snapshot (incremental) or scaffold (first run). */

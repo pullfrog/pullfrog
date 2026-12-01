@@ -45,9 +45,10 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
-import type { ThreadEvent, ThreadItem } from "@openai/codex-sdk";
+import type { McpToolCallItem, ThreadEvent, ThreadItem } from "@openai/codex-sdk";
 import * as yes from "yes";
 import { pullfrogMcpName } from "../external.ts";
+import { shellCallOutput } from "../mcp/shell.ts";
 import {
   getModelProvider,
   getProviderGatewayUrl,
@@ -59,6 +60,7 @@ import { log } from "../utils/cli.ts";
 import { installCodexHome } from "../utils/codexHome.ts";
 import type { OAuthWriteback } from "../utils/codexRefreshDetect.ts";
 import { installFromNpmTarball } from "../utils/install.ts";
+import { notesDir } from "../utils/learnings.ts";
 import { readCustomHeaders } from "../utils/normalizeEnv.ts";
 import { OAUTH_WRITEBACK_STATE } from "../utils/oauthWriteback.ts";
 import { findProviderErrorMatch } from "../utils/providerErrors.ts";
@@ -81,6 +83,7 @@ import { runPostRunRetryLoop } from "./postRun.ts";
 import {
   type AgentResult,
   type AgentRunContext,
+  type AgentToolUseEvent,
   type AgentUsage,
   agent,
   logTokenTable,
@@ -264,7 +267,7 @@ function securityOverrideFlags(params: {
     // `sandbox_mode` already flag-locked (measured — apply_patch wrote a file
     // under $HOME).
     "-c",
-    `sandbox_workspace_write.writable_roots=[${JSON.stringify(params.repoDir)}]`,
+    `sandbox_workspace_write.writable_roots=${writableRoots(params.ctx, params.repoDir)}`,
     // on by default, and the run's own tools live there
     "-c",
     `sandbox_workspace_write.exclude_slash_tmp=${!shellEnabled}`,
@@ -494,6 +497,24 @@ function gatewayProvider(gatewayUrl: string | undefined): string[] {
 }
 
 /**
+ * The checkout, plus the directory holding the summary and learnings files. Codex tells the model
+ * these are the only paths it may write, so without the second one it declined to edit either file,
+ * though the MCP shell can.
+ */
+function writableRoots(ctx: AgentRunContext, repoDir: string): string {
+  return JSON.stringify([repoDir, notesDir(ctx.tmpdir)]);
+}
+
+/** what pullfrog's `shell` printed, so a read of a tracked file through it counts (see diffCoverage.ts). */
+function mcpShellOutput(item: McpToolCallItem): string | undefined {
+  if (item.server !== pullfrogMcpName || item.tool !== "shell" || !item.result) return undefined;
+  const text = item.result.content
+    .map((block) => (block.type === "text" ? block.text : ""))
+    .join("");
+  return shellCallOutput(text);
+}
+
+/**
  * Write `$CODEX_HOME/config.toml`. `auth.json` already sits in this directory
  * (installCodexHome), so codex discovers both from the one env var.
  *
@@ -537,7 +558,7 @@ function writeCodexConfig(params: {
     // the checkout, named explicitly rather than left to `workspace-write` to
     // imply. does NOT fix the Linux native-write failure — nothing here does;
     // see wiki/codex-agent.md "The Linux native-write blocker".
-    `writable_roots = [${JSON.stringify(repoDir)}]`,
+    `writable_roots = ${writableRoots(params.ctx, repoDir)}`,
     `exclude_slash_tmp = ${!shellEnabled}`,
     `exclude_tmpdir_env_var = ${!shellEnabled}`,
     "",
@@ -629,7 +650,7 @@ type RunParams = {
   model?: string | undefined;
   todoTracker?: TodoTracker | undefined;
   onActivityTimeout?: (() => void) | undefined;
-  onToolUse?: ((event: { toolName: string; input: unknown }) => void) | undefined;
+  onToolUse?: ((event: AgentToolUseEvent) => void) | undefined;
 };
 
 type CodexRunResult = AgentResult & { threadId?: string | undefined };
@@ -766,6 +787,11 @@ async function runCodex(params: RunParams): Promise<CodexRunResult> {
           return;
         }
         thinkingTimer.markToolResult();
+        params.onToolUse?.({
+          toolName: "shell",
+          input: { command: item.command },
+          output: item.aggregated_output,
+        });
         log.startGroup("shell output");
         log.info(item.aggregated_output || "");
         log.endGroup();
@@ -773,7 +799,6 @@ async function runCodex(params: RunParams): Promise<CodexRunResult> {
       case "mcp_tool_call":
         if (phase === "started") {
           thinkingTimer.markToolCall();
-          params.onToolUse?.({ toolName: item.tool, input: item.arguments });
           log.toolCall({ toolName: `${item.server}__${item.tool}`, input: item.arguments });
           // an explicit report_progress supersedes plan-derived tracking, same
           // rule the other harnesses apply.
@@ -781,6 +806,11 @@ async function runCodex(params: RunParams): Promise<CodexRunResult> {
           return;
         }
         thinkingTimer.markToolResult();
+        params.onToolUse?.({
+          toolName: item.tool,
+          input: item.arguments,
+          output: mcpShellOutput(item),
+        });
         if (item.error) log.info(`» tool error: ${item.error.message}`);
         return;
       case "file_change":

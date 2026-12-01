@@ -1092,6 +1092,7 @@ export async function main(): Promise<MainResult> {
           state: primaryRepoState(toolState).diffCoverage,
           toolName: event.toolName,
           input: event.input,
+          output: event.output,
           cwd: process.cwd(),
         });
         if (!wasTracked) return;

@@ -7,6 +7,8 @@
  */
 import type { ChildProcess } from "node:child_process";
 import { performance } from "node:perf_hooks";
+import { formatMcpToolRef } from "../external.ts";
+import { shellCallOutput } from "../mcp/shell.ts";
 import type { AgentDiagnostic } from "../utils/agentHangReport.ts";
 import { formatJsonValue, log } from "../utils/cli.ts";
 import { type RunEffort, resolveRunEffort } from "../utils/runEffort.ts";
@@ -242,7 +244,13 @@ export function recordToolCall(state: RunState, call: ToolCall): void {
 
   // subagent tool calls don't count toward the parent's diff-coverage
   // tracking — it's the orchestrator that submits the review.
-  if (isOrchestrator) state.onToolUse?.({ toolName: call.tool, input: call.input });
+  if (isOrchestrator) {
+    const output =
+      call.tool === formatMcpToolRef("opencode", "shell") && call.output !== undefined
+        ? shellCallOutput(call.output)
+        : call.output;
+    state.onToolUse?.({ toolName: call.tool, input: call.input, output });
+  }
 
   if (call.tool.includes("report_progress") && state.todoTracker) {
     log.debug("» report_progress detected, disabling todo tracking");

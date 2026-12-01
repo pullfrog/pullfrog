@@ -119,6 +119,8 @@ export interface AgentUsage {
 export interface AgentToolUseEvent {
   toolName: string;
   input: unknown;
+  /** what the tool printed, where the harness reports it: how a shell read of a tracked file counts. */
+  output?: string | undefined;
 }
 
 /**
