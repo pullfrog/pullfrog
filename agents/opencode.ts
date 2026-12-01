@@ -214,6 +214,8 @@ function bootOpencodeServer(params: {
   cliPath: string;
   env: NodeJS.ProcessEnv;
   cwd: string;
+  /** INFO on a startup retry too: a bootstrap that hangs logs nothing at ERROR (#1769). */
+  verbose: boolean;
 }): Promise<ServerHandle> {
   // --print-logs routes opencode's own logger to stderr (it otherwise writes
   // only to a log file inside the throwaway per-run HOME, which nothing reads).
@@ -228,8 +230,11 @@ function bootOpencodeServer(params: {
   // deliberately — the `stream` line carries only provider/model/session
   // metadata, while DEBUG can carry payloads, and these logs are readable by
   // anyone with repo read. see wiki/opencode-silent-stall.md.
-  const logLevel = isDebugEnabled() ? "INFO" : "ERROR";
-  if (logLevel !== "ERROR") log.info(`» opencode log level: ${logLevel} (debug run)`);
+  const logLevel = isDebugEnabled() || params.verbose ? "INFO" : "ERROR";
+  if (logLevel !== "ERROR")
+    log.info(
+      `» opencode log level: ${logLevel} (${params.verbose ? "startup retry" : "debug run"})`
+    );
   // V1's CLI takes the level upper-case and V2's lower-case; each refuses the other's spelling.
   const level = opencodeGeneration() === 2 ? logLevel.toLowerCase() : logLevel;
   const proc = nodeSpawn(
@@ -677,6 +682,10 @@ export const opencode = agent({
     // also pass PWD on the spawn env so any in-server tool that re-resolves
     // cwd locally lands in repoDir.
     const env: NodeJS.ProcessEnv & { OPENCODE_DB: string } = {
+      // V1's first request awaits an npm install of `@opencode-ai/plugin` into every config dir,
+      // and npm waits 5 min a request: a stalled registry hung each startup past 180s (#1769)
+      npm_config_fetch_timeout: "30000",
+      npm_config_fetch_retries: "1",
       ...process.env,
       ...homeEnv,
       PWD: repoDir,
@@ -775,7 +784,12 @@ export const opencode = agent({
       // a hung startup gets one fresh server: the host that hung 22 runs in a day started its
       // others normally, so the hang belongs to one server process (#1681)
       for (let attempt = 1; ; attempt++) {
-        const server = await bootOpencodeServer({ cliPath, env, cwd: repoDir });
+        const server = await bootOpencodeServer({
+          cliPath,
+          env,
+          cwd: repoDir,
+          verbose: attempt > 1,
+        });
         try {
           const diagnostic: AgentDiagnostic = {
             label: "Pullfrog",
