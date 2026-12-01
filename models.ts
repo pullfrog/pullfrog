@@ -1099,6 +1099,9 @@ export const bundledProviders = {
         displayName: "Kimi K2",
         resolve: "opencode-go/kimi-k2.7-code",
         openRouterResolve: "openrouter/moonshotai/kimi-k2.7-code",
+        // Go dropped k2.7-code from `/v1/models` and models.dev by 2026-12-01, as Zen did on
+        // 2026-11-20; stored picks land on K3.
+        fallback: "opencode-go/kimi-k3",
       },
       // DeepSeek and Muse Spark are deliberately ABSENT even though Go serves
       // them and prices DeepSeek Pro below Zen. each sits behind a per-workspace
