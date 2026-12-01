@@ -7,6 +7,20 @@ export const subscriptionNameSchema = z.enum([
 ]);
 export type SubscriptionName = z.infer<typeof subscriptionNameSchema>;
 
+/**
+ * every name the credential pool deals in: the server offers candidates under these alone, and the
+ * runner selects and displaces only these, never a provider's endpoint config (pullfrog/pullfrog#140).
+ */
+export const poolCredentialNames: readonly string[] = [
+  ...subscriptionNameSchema.options,
+  "ANTHROPIC_API_KEY",
+  "OPENAI_API_KEY",
+  "XAI_API_KEY",
+  "OPENROUTER_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_GENERATIVE_AI_API_KEY",
+];
+
 export const subscriptionSchema = z.object({
   id: z.string(),
   credentialId: z.string(),

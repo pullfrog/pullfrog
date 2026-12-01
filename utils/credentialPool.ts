@@ -33,6 +33,7 @@ import { maskSecret, saveSecretState } from "./secretCommands.ts";
 import {
   type CredentialAccess,
   type CredentialCandidate,
+  poolCredentialNames,
   selectedCredentialSchema,
   subscriptionNameSchema,
 } from "./subscriptionCredentials.ts";
@@ -103,14 +104,7 @@ export async function initializeCredentialPool(input: {
   if (!access) return;
   const model = discoveryModel(input.slug);
   maskSecret(access.token);
-  const names = new Set([
-    ...access.candidates.map((candidate) => candidate.name),
-    ...subscriptionNameSchema.options,
-    "ANTHROPIC_API_KEY",
-    "OPENAI_API_KEY",
-    "XAI_API_KEY",
-  ]);
-  for (const name of names) {
+  for (const name of poolCredentialNames) {
     const value = process.env[name];
     if (value && !input.injected.includes(name)) workflowCredentials[name] = value;
   }
@@ -171,7 +165,9 @@ export async function selectConfiguredCredential(input: {
   const model = input.model;
   if (!access || !model?.includes("/") || getProviderGatewayUrl(model)) return false;
   const subscription = subscriptionForModel(model);
-  const names = getModelEnvVars(model).filter((name) => name !== subscription);
+  const names = getModelEnvVars(model).filter(
+    (name) => name !== subscription && poolCredentialNames.includes(name)
+  );
   if (subscription) names.unshift(subscription);
   // a subscription this runner cannot install would displace a working API key, then fail as no key.
   // so would a Claude one under PULLFROG_AGENT=opencode, which reads only ANTHROPIC_API_KEY
