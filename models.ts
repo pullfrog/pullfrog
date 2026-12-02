@@ -977,6 +977,10 @@ export const bundledProviders = {
         // free to run, still gated on the provider's own OPENCODE_API_KEY —
         // see the big-pickle note above (#1077).
         isFree: true,
+        // Zen dropped the free id from `/v1/models` and models.dev deprecated it
+        // by 2026-12-01; Beam now runs only as a contributor tier on Go and Vercel,
+        // so stored picks land on Big Pickle.
+        fallback: "opencode/big-pickle",
       },
       // Zen's FREE Flint 40B (listed 2026-10-21), the ninth promo: Recursive's
       // open-weights MoE, 2.5B active. Zen's docs: free-period data may train
