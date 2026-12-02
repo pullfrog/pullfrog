@@ -1813,6 +1813,21 @@ export function modelHasStoredAuth(params: { model: string; secretNames: string[
 }
 
 /**
+ * the model auto-select takes when these credentials are all a run holds: their provider's
+ * `preferred` alias. the console names it as what Auto runs, and a first credential stores it.
+ */
+export function preferredStoredModel(params: { secretNames: string[] }): string | null {
+  const served = modelAliases.filter(
+    (alias) =>
+      !alias.hidden &&
+      !alias.fallback &&
+      !alias.routing &&
+      modelHasStoredAuth({ model: alias.slug, secretNames: params.secretNames })
+  );
+  return (served.find((alias) => alias.preferred) ?? served[0])?.slug ?? null;
+}
+
+/**
  * `proxyOptOut`, spelled the way run-context spells it: a Router run skips the
  * mint when the pick is FREE or a Pullfrog-stored key covers it, and then runs
  * as-configured rather than clamping to the auto tier.

@@ -98,6 +98,7 @@ export {
   openAICompatibleSetOf,
   openAICompatibleSets,
   parseCustomHeaders,
+  preferredStoredModel,
   stripProviderPrefix,
 } from "../models.ts";
 export type { Mode } from "../modes.ts";
