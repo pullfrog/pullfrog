@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEPENDENCY_INSTALL_DEADLINE_MS } from "../utils/activity.ts";
 import { log } from "../utils/cli.ts";
-import { buildSandboxedCommand } from "../utils/sandbox.ts";
+import { isCommandAvailable } from "../utils/packageManager.ts";
+import { runSandboxedCommand } from "../utils/sandbox.ts";
 import { filterEnvForUntrustedCode } from "../utils/secrets.ts";
-import { spawn } from "../utils/subprocess.ts";
 import type {
   PrepDefinition,
   PrepOptions,
@@ -82,13 +83,6 @@ const TOOL_INSTALL_COMMANDS: Record<string, string[]> = {
   poetry: ["pip", "install", "poetry"],
 };
 
-async function isCommandAvailable(command: string): Promise<boolean> {
-  const result = await spawn(
-    buildSandboxedCommand({ cmd: "which", args: [command], env: filterEnvForUntrustedCode() })
-  );
-  return result.exitCode === 0;
-}
-
 async function installTool(name: string): Promise<string | null> {
   const installCmd = TOOL_INSTALL_COMMANDS[name];
   if (!installCmd) {
@@ -100,9 +94,12 @@ async function installTool(name: string): Promise<string | null> {
   const [cmd, ...args] = installCmd;
   // sandbox tool provisioning too: a repo pip.conf can repoint the index at an
   // attacker sdist whose setup.py runs during `pip install poetry`.
-  const result = await spawn({
-    ...buildSandboxedCommand({ cmd, args, env: filterEnvForUntrustedCode() }),
-    onStderr: (chunk) => process.stderr.write(chunk),
+  const result = await runSandboxedCommand({
+    cmd,
+    args,
+    env: filterEnvForUntrustedCode(),
+    deadlineMs: DEPENDENCY_INSTALL_DEADLINE_MS,
+    echo: true,
   });
 
   if (result.exitCode !== 0) {
@@ -192,9 +189,12 @@ export const installPythonDependencies: PrepDefinition = {
     // setup.py / build backends / local path deps execute arbitrary code, so run
     // the install in a fresh PID namespace (no action /proc to read) with filtered
     // env. python has no --ignore-scripts, so this is the only lever here.
-    const result = await spawn(
-      buildSandboxedCommand({ cmd, args, env: filterEnvForUntrustedCode() })
-    );
+    const result = await runSandboxedCommand({
+      cmd,
+      args,
+      env: filterEnvForUntrustedCode(),
+      deadlineMs: DEPENDENCY_INSTALL_DEADLINE_MS,
+    });
 
     const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
     if (output) {

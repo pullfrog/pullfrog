@@ -2,19 +2,16 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { detect } from "package-manager-detector";
 import { resolveCommand } from "package-manager-detector/commands";
+import { DEPENDENCY_INSTALL_DEADLINE_MS } from "../utils/activity.ts";
 import { log } from "../utils/cli.ts";
-import { provisionPackageManager, resolvePackageManagerSpec } from "../utils/packageManager.ts";
-import { buildSandboxedCommand, getSandboxMethod } from "../utils/sandbox.ts";
+import {
+  isCommandAvailable,
+  provisionPackageManager,
+  resolvePackageManagerSpec,
+} from "../utils/packageManager.ts";
+import { getSandboxMethod, runSandboxedCommand } from "../utils/sandbox.ts";
 import { filterEnvForUntrustedCode } from "../utils/secrets.ts";
-import { spawn } from "../utils/subprocess.ts";
 import type { NodePackageManager, NodePrepResult, PrepDefinition, PrepOptions } from "./types.ts";
-
-async function isCommandAvailable(command: string): Promise<boolean> {
-  const result = await spawn(
-    buildSandboxedCommand({ cmd: "which", args: [command], env: filterEnvForUntrustedCode() })
-  );
-  return result.exitCode === 0;
-}
 
 export const installNodeDependencies: PrepDefinition = {
   name: "installNodeDependencies",
@@ -141,13 +138,12 @@ export const installNodeDependencies: PrepDefinition = {
     // (cannot read the action process's /proc/<pid>/environ) and see only the
     // already-filtered env. no namespace available → run directly, which only
     // happens outside CI (the check above skips a CI runner with none).
-    const result = await spawn(
-      buildSandboxedCommand({
-        cmd: resolved.command,
-        args: resolved.args,
-        env: filterEnvForUntrustedCode(),
-      })
-    );
+    const result = await runSandboxedCommand({
+      cmd: resolved.command,
+      args: resolved.args,
+      env: filterEnvForUntrustedCode(),
+      deadlineMs: DEPENDENCY_INSTALL_DEADLINE_MS,
+    });
 
     const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
     if (output) {

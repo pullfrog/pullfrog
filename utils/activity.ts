@@ -24,6 +24,9 @@ export function isDebugEnabled(): boolean {
  */
 export const DEFAULT_ACTIVITY_TIMEOUT_MS = 300_000;
 
+/** the backstop on a sandboxed dependency install, the one bound a `sudo-unshare` kill obeys (#1781). */
+export const DEPENDENCY_INSTALL_DEADLINE_MS = 30 * 60_000;
+
 /**
  * flat idle budget for the agent activity watchdog (the outer process-output
  * monitor, the v1 harness spawns, and the v2 inner event-silence watchdog).

@@ -20,6 +20,7 @@ import {
   OPENCODE_BIN_DIR_RELPATH,
 } from "../agents/nativeFsDenies.ts";
 import { log } from "./log.ts";
+import { spawn } from "./subprocess.ts";
 
 export type SandboxMethod = "unshare" | "sudo-unshare" | "userns-unshare" | "none";
 
@@ -701,14 +702,16 @@ export function spawnGitSandboxedSync(params: {
  * process's /proc) with the already-filtered env. `.git` stays writable: hook
  * managers (husky's `prepare`, lefthook, `pre-commit install`) write `.git/config`
  * or `.git/hooks`, and the read-only bind failed them silently (npm still exits 0).
+ * `deadlineMs` is required and comes back as `timeout`: under `sudo-unshare` a kill from
+ * `spawn` reaches only `sudo`, and the in-sandbox deadline is what ends the command (#1781).
  */
 export function buildSandboxedCommand(params: {
   cmd: string;
   args: string[];
   env: Record<string, string | undefined>;
   shimWritable?: boolean;
-  deadlineMs?: number | undefined;
-}): { cmd: string; args: string[]; env: Record<string, string | undefined> } {
+  deadlineMs: number;
+}): { cmd: string; args: string[]; env: Record<string, string | undefined>; timeout: number } {
   const method = detectSandboxMethod();
   if (method === "none") {
     const path = params.env.PATH;
@@ -716,6 +719,7 @@ export function buildSandboxedCommand(params: {
       cmd: params.cmd,
       args: params.args,
       env: path ? { ...params.env, PATH: sandboxedPath(path) } : params.env,
+      timeout: params.deadlineMs,
     };
   }
   const invocation = buildSandboxInvocation({
@@ -727,5 +731,39 @@ export function buildSandboxedCommand(params: {
     shimWritable: params.shimWritable ?? false,
     deadlineMs: params.deadlineMs,
   });
-  return { cmd: invocation.bin, args: invocation.args, env: invocation.env };
+  return {
+    cmd: invocation.bin,
+    args: invocation.args,
+    env: invocation.env,
+    timeout: params.deadlineMs,
+  };
+}
+
+/**
+ * `buildSandboxedCommand`, run to completion. never throws: a timeout or a failed launch is a
+ * failed result. bounded by the deadline alone, not stdout silence: `npm i -g` reports only on
+ * stderr, and an idle kill reaches only `sudo` (#1781).
+ */
+export async function runSandboxedCommand(params: {
+  cmd: string;
+  args: string[];
+  env: Record<string, string | undefined>;
+  shimWritable?: boolean;
+  deadlineMs: number;
+  echo?: boolean;
+}): Promise<{ exitCode: number; stdout: string; stderr: string }> {
+  const echo = (stream: NodeJS.WriteStream) => (chunk: string) => {
+    if (params.echo) stream.write(chunk);
+  };
+  try {
+    return await spawn({
+      ...buildSandboxedCommand(params),
+      activityTimeout: 0,
+      onStdout: echo(process.stdout),
+      onStderr: echo(process.stderr),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { exitCode: -1, stdout: "", stderr: message };
+  }
 }
