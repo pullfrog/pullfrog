@@ -872,7 +872,8 @@ export function CheckoutPrTool(ctx: ToolContext) {
           tempDir,
           `pr-${pull_number}-${beforeShort}-${headShort}-incremental.diff`
         );
-        writeFileSync(incrementalDiffPath, incremental.diff);
+        // the newline ends the last line, which `wc -l` would otherwise not count
+        writeFileSync(incrementalDiffPath, `${incremental.diff}\n`);
         ctx.toolState.handedOver.add(incrementalDiffPath);
         incrementalDiff = incremental.diff;
         log.info(

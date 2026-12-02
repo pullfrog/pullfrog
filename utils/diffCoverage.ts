@@ -155,9 +155,11 @@ function readToolRanges(params: {
 }
 
 /**
- * the runs of the file's lines in a tool's output. a run starts at a printed line whose code occurs
- * once in the file, and extends while the printed lines around it follow the file, so a `}` counts
- * only inside a run. a run takes in the blank lines beside it, which a trimmed output drops.
+ * the runs of the file's lines in a tool's output. a run extends while the printed lines follow the
+ * file, and counts where it fits longest: at its one place, or, when several places fit it equally
+ * (a file the PR copies, a generated block that repeats), at each of them once it is `SHARED_RUN`
+ * lines long, so a stray `}` counts nowhere. a run takes in the blank lines beside it, which a
+ * trimmed output drops.
  */
 function printedRanges(params: {
   state: DiffCoverageState;
@@ -168,67 +170,134 @@ function printedRanges(params: {
   const named = JSON.stringify(params.input ?? null).includes(basename(params.state.diffPath));
   if (!params.output || !named) return [];
   const printed = params.output.replace(/\n$/, "").split("\n");
-  const unique = uniqueLineIndex({ lines });
+  const index = codeIndex({ lines });
   const ranges: DiffLineRange[] = [];
   let at = 0;
   while (at < printed.length) {
-    const anchor = anchorFor({ printed: printed[at], unique });
-    if (anchor === undefined) {
+    const runs = placesFor({ printed: printed[at], lines, index }).map((anchor) =>
+      runAt({ printed, lines, at, anchor })
+    );
+    const longest = Math.max(0, ...runs.map((run) => run.shown));
+    const best = runs.filter((run) => run.shown === longest);
+    if (best.length === 0 || (best.length > 1 && longest < SHARED_RUN)) {
       at++;
       continue;
     }
-    const fits = (offset: number) =>
-      printedAs({ printed: printed[at + offset], line: lines[anchor + offset] });
-    let before = 0;
-    while (at - before > 0 && anchor - before > 0 && fits(-before - 1)) before++;
-    let after = 0;
-    while (
-      at + after + 1 < printed.length &&
-      anchor + after + 1 < lines.length &&
-      fits(after + 1)
-    ) {
-      after++;
-    }
-    at += after + 1;
-    let first = anchor - before;
-    let last = anchor + after;
-    while (first > 0 && !codeOf(lines[first - 1])) first--;
-    while (last + 1 < lines.length && !codeOf(lines[last + 1])) last++;
-    ranges.push({ startLine: first + 1, endLine: last + 1 });
+    for (const run of best) ranges.push({ startLine: run.first + 1, endLine: run.last + 1 });
+    at = Math.max(...best.map((run) => run.next));
   }
   return ranges;
 }
 
-/** a line's code, without the `| old | new | ± |` gutter the formatted diff puts on it. */
-function codeOf(line: string): string {
-  return line.replace(/^\|[ \d]+\|[ \d]+\| [ +-] \| /, "").trim();
+/** the printed lines a run must show before it counts at every place that fits it equally. */
+const SHARED_RUN = 5;
+
+/** the run a printed line starts at one line of the file, and the printed line after it. */
+function runAt(params: { printed: string[]; lines: string[]; at: number; anchor: number }) {
+  const fits = (offset: number) =>
+    printedAs({
+      printed: params.printed[params.at + offset],
+      line: params.lines[params.anchor + offset],
+    });
+  let before = 0;
+  while (params.at - before > 0 && params.anchor - before > 0 && fits(-before - 1)) before++;
+  let after = 0;
+  while (
+    params.at + after + 1 < params.printed.length &&
+    params.anchor + after + 1 < params.lines.length &&
+    fits(after + 1)
+  ) {
+    after++;
+  }
+  const shown = params.printed
+    .slice(params.at - before, params.at + after + 1)
+    .filter((line) => line.trim()).length;
+  let first = params.anchor - before;
+  let last = params.anchor + after;
+  while (first > 0 && !codeOf(params.lines[first - 1])) first--;
+  while (last + 1 < params.lines.length && !codeOf(params.lines[last + 1])) last++;
+  return { first, last, shown, next: params.at + after + 1 };
 }
 
-/** each code that occurs on exactly one line of the file, mapped to that line's index. */
-function uniqueLineIndex(params: { lines: string[] }): Map<string, number> {
-  const index = new Map<string, number>();
-  const repeated = new Set<string>();
+/** the `| old | new | ± |` gutter the formatted diff puts on each line. */
+const DIFF_GUTTER = /\|[ \d]+\|[ \d]+\| [ +-] \| /;
+
+/** a line's code, without its gutter. */
+function codeOf(line: string): string {
+  return (line.search(DIFF_GUTTER) === 0 ? line.replace(DIFF_GUTTER, "") : line).trim();
+}
+
+/** a line with each run of whitespace made one space, as `tr -s ' '` or `sed -E 's/ +/ /g'` print it. */
+function squeeze(text: string): string {
+  return text.trim().replace(/\s+/g, " ");
+}
+
+/** how much of a line keys it, so a line a `cut` shortened still finds its place. */
+const KEY_LENGTH = 40;
+
+/** built once per tracked file: a review reads the same diff dozens of times. */
+const indexes = new WeakMap<string[], Map<string, number[]>>();
+
+/** the lines of the file by the start of their code, and of a line that has a gutter by its start too. */
+function codeIndex(params: { lines: string[] }): Map<string, number[]> {
+  const cached = indexes.get(params.lines);
+  if (cached) return cached;
+  const index = new Map<string, number[]>();
+  indexes.set(params.lines, index);
   for (const [line, text] of params.lines.entries()) {
     const code = codeOf(text);
-    if (!code) continue;
-    if (index.has(code)) repeated.add(code);
-    index.set(code, line);
+    const keys = code === text.trim() ? [code] : [code, squeeze(text)];
+    for (const key of keys.map((key) => key.slice(0, KEY_LENGTH)).filter(Boolean)) {
+      const places = index.get(key);
+      if (places) places.push(line);
+      else index.set(key, [line]);
+    }
   }
-  for (const code of repeated) index.delete(code);
   return index;
+}
+
+/**
+ * the most lines one key may find for a printed line to start a run there. a line found in more places,
+ * like a `}`, joins a run a rarer line starts, which keeps a repetitive file from costing places × lines.
+ */
+const MAX_PLACES = 100;
+
+function keyed(params: { index: Map<string, number[]>; key: string }): number[] {
+  const places = params.index.get(params.key.slice(0, KEY_LENGTH)) ?? [];
+  return places.length > MAX_PLACES ? [] : places;
 }
 
 /** the leading run of characters a command may print before a line's code: line numbers, `|`, `±`. */
 const GUTTER = /^[\s|+\-\d,:]*/;
 
-/** the line a printed line shows, when its code is unique in the file: tried at each point of its gutter. */
-function anchorFor(params: { printed: string; unique: Map<string, number> }): number | undefined {
-  const gutter = params.printed.match(GUTTER)?.[0].length ?? 0;
-  for (let start = 0; start <= gutter; start++) {
-    const line = params.unique.get(params.printed.slice(start).trim());
-    if (line !== undefined) return line;
+/**
+ * the lines a printed line may show. one that kept the diff's gutter, past any prefix such as `rg -n`'s,
+ * shows only its own line, so a `sed -n` print of a `}` names it. else its code, read from each point of
+ * its gutter, finds the lines whose code it shows exactly, or failing those, the lines it shows part of.
+ */
+function placesFor(params: {
+  printed: string;
+  lines: string[];
+  index: Map<string, number[]>;
+}): number[] {
+  const kept = params.printed.search(DIFF_GUTTER);
+  if (kept >= 0) {
+    const shown = squeeze(params.printed.slice(kept));
+    return keyed({ index: params.index, key: shown }).filter((line) =>
+      squeeze(params.lines[line]).startsWith(shown)
+    );
   }
-  return undefined;
+  const gutter = params.printed.match(GUTTER)?.[0].length ?? 0;
+  const exact = new Set<number>();
+  const partial = new Set<number>();
+  for (let start = 0; start <= gutter; start++) {
+    const code = params.printed.slice(start).trim();
+    for (const line of keyed({ index: params.index, key: code })) {
+      if (codeOf(params.lines[line]) === code) exact.add(line);
+      else if (printedAs({ printed: params.printed, line: params.lines[line] })) partial.add(line);
+    }
+  }
+  return exact.size ? [...exact] : [...partial];
 }
 
 /**
@@ -238,6 +307,9 @@ function anchorFor(params: { printed: string; unique: Map<string, number> }): nu
 function printedAs(params: { printed: string; line: string }): boolean {
   const printed = params.printed.trim();
   if (!printed || params.line.includes(printed)) return true;
+  // one that kept the diff's gutter shows only its own line
+  const kept = printed.search(DIFF_GUTTER);
+  if (kept >= 0) return squeeze(params.line).startsWith(squeeze(printed.slice(kept)));
   // a reformatted gutter (`12,13 + code`): compare what is left, and a code of digits and signs alike
   const shown = printed.replace(GUTTER, "");
   return shown ? params.line.includes(shown) : !codeOf(params.line).replace(GUTTER, "");
