@@ -374,7 +374,12 @@ async function runPullfrogCliInner(context: RuntimeContext, cliArgs: string[]): 
     return;
   }
 
-  runPackageCli(context, await resolvePackageSpec(), cliArgs);
+  // `PULLFROG_EXACT_VERSION=1` freezes a pinned ref on the release it ships instead of the newest in its range
+  const packageSpec =
+    process.env.PULLFROG_EXACT_VERSION === "1"
+      ? `pullfrog@${actionPackageJson.version}`
+      : await resolvePackageSpec();
+  runPackageCli(context, packageSpec, cliArgs);
 }
 
 // the inner CLI and the bootstrap install run with `stdio: "inherit"`, so on a
