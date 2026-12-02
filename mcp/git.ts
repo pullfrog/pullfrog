@@ -444,7 +444,7 @@ export function PushBranchTool(ctx: ToolContext) {
       // permission check
       if (pushPermission === "disabled") {
         throw new Error(
-          "Push is disabled for this run: the repository is read-only, or the person who triggered it has no write access."
+          "Push is disabled for this run: the repository is read-only, its GitHub App can only read its files, or the person who triggered it has no write access."
         );
       }
       assertWritableMode(ctx, "push_branch");
@@ -664,7 +664,7 @@ export function CommitChangesTool(ctx: ToolContext) {
     execute: execute(async (params) => {
       if (pushPermission === "disabled") {
         throw new Error(
-          "Push is disabled for this run: the repository is read-only, or the person who triggered it has no write access."
+          "Push is disabled for this run: the repository is read-only, its GitHub App can only read its files, or the person who triggered it has no write access."
         );
       }
       assertWritableMode(ctx, "commit_changes");

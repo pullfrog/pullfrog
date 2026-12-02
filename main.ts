@@ -228,11 +228,13 @@ export async function main(): Promise<MainResult> {
       : null;
 
   if (runContext.commercialRefused) {
-    // gate-refusal path: posts one comment and exits, so no agent and no gh token
+    // gate-refusal path: posts one comment and exits, so no agent and no gh token. a 402 carries
+    // no settings, so the App's grants are unknown and the comment needs no write to contents.
     await using _commentTokenRef = await resolveTokens({
       push: "disabled",
       shell: "disabled",
       workflows: false,
+      appPermissions: { contents: "read" },
       authorPermission: undefined,
       oidc: oidcCredentials,
     });
@@ -275,6 +277,7 @@ export async function main(): Promise<MainResult> {
       push: "disabled",
       shell: "disabled",
       workflows: false,
+      appPermissions: runContext.repoSettings.appPermissions,
       authorPermission: undefined,
       oidc: oidcCredentials,
     });
@@ -425,6 +428,7 @@ export async function main(): Promise<MainResult> {
     push: payload.push,
     shell: payload.shell,
     workflows: !isOutsideThread(payload.event),
+    appPermissions: runContext.repoSettings.appPermissions,
     authorPermission: payload.event.authorPermission,
     xrepo: payload.xrepo,
     xrepoGrant: payload.xrepoGrant,

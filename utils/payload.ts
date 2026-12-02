@@ -377,9 +377,13 @@ export function resolvePayload(
   // a run steered by someone who cannot push here does not push for them. an
   // absent permission is a run no outside author steers (CI fix, a review bot on
   // Pullfrog's own PR), so only a resolved non-collaborator role clamps.
-  const push = isOutsideAuthor(event)
-    ? "disabled"
-    : (inputs.push ?? repoSettings.push ?? "restricted");
+  const appReadsOnly = repoSettings.appPermissions.contents !== "write";
+  if (appReadsOnly)
+    log.info("» code pushes are off: this repo's GitHub App can only read its files");
+  const push =
+    isOutsideAuthor(event) || appReadsOnly
+      ? "disabled"
+      : (inputs.push ?? repoSettings.push ?? "restricted");
 
   // build payload - precedence: inputs > repoSettings > fallbacks
   // note: modes are NOT in payload - they come from repoSettings in main()

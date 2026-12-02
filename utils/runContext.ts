@@ -37,6 +37,12 @@ export interface LearningsHeading {
   endLine: number;
 }
 
+/** the two installation permissions a run adapts to; the rest of the server's object is ignored. */
+export interface AppPermissions {
+  contents?: string | undefined;
+  workflows?: string | undefined;
+}
+
 export interface RepoSettings {
   model: string | null;
   // reasoning-effort position on [0,1], landed on the running model's own
@@ -67,6 +73,9 @@ export interface RepoSettings {
   // a customer-registered App has its own; see wiki/self-hosting.md.
   botLogin: string;
   botUserId: string;
+  // what the repo's installation grants. an org's own App may hold `contents: read` and no
+  // `workflows`, and a mint asking for more than the App holds fails outright.
+  appPermissions: AppPermissions;
   // false suppresses the "Leaping into action..." comment (server-side, before
   // dispatch) and the live task-list updates. see mcp/comment.ts reportProgress.
   progressComments: boolean;
@@ -163,6 +172,7 @@ const defaultSettings: RepoSettings = {
   repoIntelligence: false,
   botLogin: "pullfrog[bot]",
   botUserId: "226033991",
+  appPermissions: { contents: "write", workflows: "write" },
   progressComments: true,
   statusChecks: true,
   approvalCheck: false,

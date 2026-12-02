@@ -10,6 +10,7 @@ import { log } from "./cli.ts";
 import { onExitSignal } from "./exitHandler.ts";
 import { acquireNewToken, type OidcCredentials } from "./github.ts";
 import { formatPermissions, mirrorRolePermissions, shellTokenPermissions } from "./roleMirror.ts";
+import type { AppPermissions } from "./runContext.ts";
 import { maskSecret } from "./secretCommands.ts";
 
 // re-export for `pullfrog gha token` subcommand
@@ -92,6 +93,8 @@ type ResolveTokensParams = {
   // false on a run over an outsider's issue or PR, so text they wrote cannot get a
   // workflow pushed that runs with the repo's secrets before anyone reviews it.
   workflows: boolean;
+  // no token asks for more than the installation grants, or GitHub refuses the mint.
+  appPermissions: AppPermissions;
   // cross-repo access sets (server-resolved). when present, gitToken + mcpToken
   // are scoped to the WRITE set (∪ primary) and a readToken is minted over the
   // READ set. absent → single-repo, primary-scoped tokens (unchanged).
@@ -169,7 +172,7 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
   const gitPermissions =
     params.push === "disabled"
       ? { contents: "read" as const }
-      : params.workflows
+      : params.workflows && params.appPermissions.workflows === "write"
         ? { contents: "write" as const, workflows: "write" as const }
         : { contents: "write" as const };
   const gitToken = await acquireNewToken({
@@ -188,7 +191,7 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
   // not exfiltratable (only accessible via MCP tools), but scoped as defense-in-depth
   // so even a compromised tool context can't touch secrets, admin, etc.
   const mcpPermissions = {
-    contents: "write",
+    contents: params.appPermissions.contents === "write" ? "write" : "read",
     pull_requests: "write",
     issues: "write",
     // write (not read) so the run can post `pullfrog` / `pullfrog-approval`
