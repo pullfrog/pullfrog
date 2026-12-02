@@ -1,4 +1,4 @@
-import { basename, isAbsolute, normalize, resolve } from "node:path";
+import { basename, dirname, isAbsolute, normalize, resolve } from "node:path";
 
 export type DiffLineRange = {
   startLine: number;
@@ -167,8 +167,7 @@ function printedRanges(params: {
   output: string | undefined;
 }): DiffLineRange[] {
   const lines = params.state.lines;
-  const named = JSON.stringify(params.input ?? null).includes(basename(params.state.diffPath));
-  if (!params.output || !named) return [];
+  if (!params.output || !namesFile({ input: params.input, path: params.state.diffPath })) return [];
   const printed = params.output.replace(/\n$/, "").split("\n");
   const index = codeIndex({ lines });
   const ranges: DiffLineRange[] = [];
@@ -187,6 +186,31 @@ function printedRanges(params: {
     at = Math.max(...best.map((run) => run.next));
   }
   return ranges;
+}
+
+/** whether a call names the file, by its name or by a glob in its directory (`/tmp/x/*incremental.diff`). */
+function namesFile(params: { input: unknown; path: string }): boolean {
+  const input = JSON.stringify(params.input ?? null);
+  const name = basename(params.path);
+  if (input.includes(name)) return true;
+  // a JSON-escaped newline or tab ends a word as a space would
+  return input
+    .replace(/\\[nt]/g, " ")
+    .split(WORD_BREAK)
+    .some(
+      (word) =>
+        /[*?]/.test(word) &&
+        dirname(word) === dirname(params.path) &&
+        globPattern(basename(word)).test(name)
+    );
+}
+
+/** what ends a shell word; split on it rather than matching words, which backtracks quadratically on a long one. */
+const WORD_BREAK = /[\s"'\\;|&<>()]+/;
+
+function globPattern(glob: string): RegExp {
+  const escaped = glob.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^${escaped.replaceAll("*", ".*").replaceAll("?", ".")}$`);
 }
 
 /** the printed lines a run must show before it counts at every place that fits it equally. */
