@@ -533,6 +533,11 @@ export interface WriteablePayload {
    * run row. a name this build does not know is ignored, so the server may run ahead of a release.
    */
   rollouts?: string[] | undefined;
+  /**
+   * the Linear agent session this run works for: its progress, plan and answer go there, since
+   * the run has no GitHub thread of its own. see wiki/linear.md.
+   */
+  linearSession?: string | undefined;
 }
 
 // immutable payload type for agent execution

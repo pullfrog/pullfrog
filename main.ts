@@ -68,6 +68,7 @@ import {
   trackLearningsReads,
 } from "./utils/learnings.ts";
 import { describeSetupFailure, executeLifecycleHook } from "./utils/lifecycle.ts";
+import { postLinearPlan } from "./utils/linearSession.ts";
 import { buildModelAccessError, decideModelAccess } from "./utils/modelAccess.ts";
 import { normalizeEnv, sanitizeSecret } from "./utils/normalizeEnv.ts";
 import {
@@ -978,9 +979,10 @@ export async function main(): Promise<MainResult> {
       checkIntervalMs: DEFAULT_ACTIVITY_CHECK_INTERVAL_MS,
     });
     activityTimeout.promise.catch(() => {}); // prevent unhandled rejection if agent wins race
-    todoTracker = createTodoTracker(async (body) => {
+    todoTracker = createTodoTracker(async (body, todos) => {
       if (progressCallbackDisabled || !toolContext) return;
       try {
+        await postLinearPlan(toolContext, todos);
         // liveProgress: this is the auto-rendered checklist, not a deliberate
         // final answer — must not flip wasUpdated / lastProgressBody (see #868).
         await reportProgress(toolContext, { body, liveProgress: true });
@@ -1088,6 +1090,7 @@ export async function main(): Promise<MainResult> {
       toolState,
       adoptPostedReview: adoptPostedReview.bind(null, toolContext),
       apiToken: runContext.apiToken,
+      runId: runInfo.runId,
       onActivityTimeout: onInnerActivityTimeout,
       onTurnRecovered,
       onToolUse: (event) => {

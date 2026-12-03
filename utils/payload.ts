@@ -84,6 +84,7 @@ export const JsonPayload = type({
   "checkRun?": type({ id: "string" }).or("undefined"),
   "generateSummary?": "boolean | undefined",
   "rollouts?": "string[] | undefined",
+  "linearSession?": "string | undefined",
 });
 
 // permission levels that indicate collaborator status (have push access)
@@ -414,6 +415,7 @@ export function resolvePayload(
     checkRun: jsonPayload?.checkRun,
     generateSummary: jsonPayload?.generateSummary,
     rollouts: jsonPayload?.rollouts,
+    linearSession: jsonPayload?.linearSession,
     // the `codenav` rollout, which `PULLFROG_CODENAV=1|0` forces either way for e2e runs. never
     // without a shell to run it in
     codenav:

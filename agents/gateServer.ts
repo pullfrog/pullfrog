@@ -22,6 +22,10 @@
  * so `finalizeAgentResult` can render the terminal `AgentResult.success =
  * false` — that state cannot be set from a stdout-only hook.
  *
+ * `/posttool` answers the PostToolUse hook a run started from Linear installs: the messages sent
+ * in its Linear session since the last read, as context for the agent's next step. a stop reads
+ * them too, so a message that arrives after the last tool call still reaches the agent.
+ *
  * `/pretool` answers the PreToolUse hook (see `claudePretoolGate.ts`) with the
  * lens budget and deadline reserve the OpenCode harness enforces by interrupt:
  * a Claude subagent cannot be interrupted from outside, so its tool calls are
@@ -30,6 +34,7 @@
 import { createServer, type ServerResponse } from "node:http";
 import { watchdogBudgetMs } from "../utils/activity.ts";
 import { log } from "../utils/cli.ts";
+import { readLinearInbox, renderLinearMessages, reportsToLinear } from "../utils/linearSession.ts";
 import { buildPostRunPrompt, buildReflectionPrompt, collectPostRunIssues } from "./postRun.ts";
 import { REVIEWER_AGENT_NAME } from "./reviewer.ts";
 import {
@@ -63,6 +68,23 @@ interface GateState {
   /** each `reviewfrog` lens's first gated tool call, by `agent_id` */
   lensStartedAt: Map<string, number>;
   stoppedLenses: Set<string>;
+  /** when the Linear session's inbox was last read, so a burst of tool calls reads it once */
+  inboxReadAt: number;
+}
+
+/** how often a tool call may read a Linear session's inbox; a stop always reads it */
+const INBOX_INTERVAL_MS = 15_000;
+
+/** a Linear session's new messages as steering text, or null when there are none to hand over */
+async function takeLinearMessages(state: GateState, force: boolean): Promise<string | null> {
+  if (!reportsToLinear(state.ctx)) return null;
+  const now = Date.now();
+  if (!force && now - state.inboxReadAt < INBOX_INTERVAL_MS) return null;
+  state.inboxReadAt = now;
+  const messages = await readLinearInbox(state.ctx);
+  if (messages.length === 0) return null;
+  log.info(`» gate-server: handing ${messages.length} Linear message(s) to the agent`);
+  return renderLinearMessages(messages);
 }
 
 type StopDecision = { block: false } | { block: true; reason: string };
@@ -73,6 +95,9 @@ async function decideStop(state: GateState): Promise<StopDecision> {
     log.info(`» gate-server: ${state.runningSubagents} subagent(s) still running, allowing stop`);
     return { block: false };
   }
+  // a message sent while the agent worked is the next thing it does, and costs no retry budget
+  const steering = await takeLinearMessages(state, true);
+  if (steering) return { block: true, reason: steering };
   const issues = await collectPostRunIssues(state.ctx, {
     skipSummaryStale: state.summaryStaleNudged,
   });
@@ -138,18 +163,26 @@ export async function startGateServer(ctx: AgentRunContext): Promise<GateServerH
     runningSubagents: 0,
     lensStartedAt: new Map(),
     stoppedLenses: new Set(),
+    inboxReadAt: 0,
   };
 
   const server = createServer((req, res) => {
     void (async () => {
       const path = req.url?.split("?")[0];
-      if (req.method !== "GET" || (path !== "/gates" && path !== "/pretool")) {
+      if (
+        req.method !== "GET" ||
+        (path !== "/gates" && path !== "/pretool" && path !== "/posttool")
+      ) {
         res.writeHead(404).end();
         return;
       }
       try {
         if (path === "/gates") {
           reply(res, await decideStop(state));
+          return;
+        }
+        if (path === "/posttool") {
+          reply(res, { context: await takeLinearMessages(state, false) });
           return;
         }
         const query = new URL(req.url ?? "", "http://gate").searchParams;

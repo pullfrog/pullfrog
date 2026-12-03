@@ -1,7 +1,7 @@
 import { TODO_SPINNER_URL } from "./leapingComment.ts";
 import { log } from "./log.ts";
 
-type TodoItem = {
+export type TodoItem = {
   id: string;
   content: string;
   status: "pending" | "in_progress" | "completed" | "cancelled";
@@ -59,6 +59,8 @@ export type TodoTracker = {
   settled: () => Promise<void>;
   /** mark in-progress items as completed (for final snapshot before review/progress post) */
   completeInProgress: () => void;
+  /** the list as it stands; `completeInProgress` closes what a finished run left open */
+  snapshot: (options?: { completeInProgress?: boolean }) => TodoItem[];
   renderCollapsible: (options?: { completeInProgress?: boolean }) => string;
   readonly enabled: boolean;
   /** true after the tracker has successfully called onUpdate at least once */
@@ -67,12 +69,22 @@ export type TodoTracker = {
 
 const DEBOUNCE_MS = 2000;
 
-export function createTodoTracker(onUpdate: (body: string) => Promise<void>): TodoTracker {
+export function createTodoTracker(
+  onUpdate: (body: string, todos: TodoItem[]) => Promise<void>
+): TodoTracker {
   const state = new Map<string, TodoItem>();
   let enabled = true;
   let hasPublished = false;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let inflightPromise: Promise<void> = Promise.resolve();
+
+  function snapshot(options?: { completeInProgress?: boolean }): TodoItem[] {
+    return Array.from(state.values(), (item) =>
+      options?.completeInProgress && item.status === "in_progress"
+        ? { ...item, status: "completed" as const }
+        : { ...item }
+    );
+  }
 
   function scheduleUpdate() {
     if (!enabled) return;
@@ -80,11 +92,11 @@ export function createTodoTracker(onUpdate: (body: string) => Promise<void>): To
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
       if (!enabled || state.size === 0) return;
-      const markdown = renderTodoMarkdown(Array.from(state.values()));
+      const todos = Array.from(state.values(), (item) => ({ ...item }));
       inflightPromise = inflightPromise
         .then(async () => {
           if (!enabled) return;
-          await onUpdate(markdown);
+          await onUpdate(renderTodoMarkdown(todos), todos);
           hasPublished = true;
         })
         .catch((err) => {
@@ -113,11 +125,11 @@ export function createTodoTracker(onUpdate: (body: string) => Promise<void>): To
         debounceTimer = null;
       }
       if (!enabled || state.size === 0) return;
-      const markdown = renderTodoMarkdown(Array.from(state.values()));
+      const todos = Array.from(state.values(), (item) => ({ ...item }));
       inflightPromise = inflightPromise
         .then(async () => {
           if (!enabled) return;
-          await onUpdate(markdown);
+          await onUpdate(renderTodoMarkdown(todos), todos);
           hasPublished = true;
         })
         .catch((err) => {
@@ -144,14 +156,11 @@ export function createTodoTracker(onUpdate: (body: string) => Promise<void>): To
       }
     },
 
+    snapshot,
+
     renderCollapsible(options?: { completeInProgress?: boolean }): string {
       if (state.size === 0) return "";
-      const shouldCompleteInProgress = options?.completeInProgress === true;
-      const todos = Array.from(state.values()).map((item) =>
-        shouldCompleteInProgress && item.status === "in_progress"
-          ? { ...item, status: "completed" as const }
-          : item
-      );
+      const todos = snapshot(options);
       const completed = todos.filter((t) => t.status === "completed").length;
       const markdown = renderTodoMarkdown(todos);
       return `<details>\n<summary>Task list (${completed}/${todos.length} completed)</summary>\n\n${markdown}\n\n</details>`;

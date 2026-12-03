@@ -10,6 +10,7 @@ import {
 import { log } from "../utils/cli.ts";
 import { fixDoubleEscapedString } from "../utils/fixDoubleEscapedString.ts";
 import { isPullfrog } from "../utils/isPullfrog.ts";
+import { postLinearActivity } from "../utils/linearSession.ts";
 import { countOutstandingPullfrogThreads } from "../utils/outstandingThreads.ts";
 import { patchWorkflowRunFields } from "../utils/patchWorkflowRunFields.ts";
 import {
@@ -251,7 +252,12 @@ export async function reportProgress(
   // the #868 salvage (it would post the checklist instead of the real output,
   // or skip salvage entirely) and triggers stranded-comment deletion.
   if (!params.liveProgress) {
+    const previous = ctx.toolState.lastProgressBody;
     ctx.toolState.lastProgressBody = body;
+    // a Linear session gets each report once the next supersedes it; the last is the run's answer
+    if (previous && previous !== body) {
+      await postLinearActivity(ctx, { type: "thought", body: previous });
+    }
   }
 
   // silent events (e.g., auto-label, pr-summary Task) should never create or update progress comments.

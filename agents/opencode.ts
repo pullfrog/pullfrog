@@ -75,6 +75,7 @@ import { log } from "../utils/cli.ts";
 import { installCodexAuth, installXaiAuth } from "../utils/codexHome.ts";
 import type { OAuthWriteback } from "../utils/codexRefreshDetect.ts";
 import { NPM_BOUNDED_CONFIG } from "../utils/install.ts";
+import { readLinearInbox, renderLinearMessages, reportsToLinear } from "../utils/linearSession.ts";
 import { OAUTH_WRITEBACK_STATE } from "../utils/oauthWriteback.ts";
 import { openCodeHomeEnv, syncOpenCodeCredentials } from "../utils/openCodeModels.ts";
 import { findProviderErrorMatch } from "../utils/providerErrors.ts";
@@ -513,6 +514,32 @@ function noteOrchestrator(session: OpencodeSession, text: string): void {
   session.note(text).catch((err) => log.debug(`» could not note the orchestrator: ${String(err)}`));
 }
 
+/** how often a run from Linear reads its session's inbox */
+const LINEAR_INBOX_INTERVAL_MS = 15_000;
+
+/**
+ * hands the messages sent in a run's Linear session to the orchestrator at its next step. a V1
+ * session takes no note, so it never reads the inbox: its messages wait for the follow-up run the
+ * server starts when this one ends.
+ */
+function linearSteering(ctx: AgentRunContext, session: OpencodeSession, canNote: boolean) {
+  let readAt = 0;
+  let reading = false;
+  return () => {
+    if (!canNote || !reportsToLinear(ctx) || reading) return;
+    if (Date.now() - readAt < LINEAR_INBOX_INTERVAL_MS) return;
+    readAt = Date.now();
+    reading = true;
+    void readLinearInbox(ctx)
+      .then((messages) => {
+        if (messages.length > 0) noteOrchestrator(session, renderLinearMessages(messages));
+      })
+      .finally(() => {
+        reading = false;
+      });
+  };
+}
+
 /**
  * Interrupt a lens past its budget, or any subagent still running inside the run's last minutes. The
  * `task` call waiting on it then fails, so the orchestrator submits with what it has instead of idling
@@ -875,6 +902,7 @@ async function runTurns(ctx: AgentRunContext, session: OpencodeSession): Promise
     return AbortSignal.any([runController.signal, turnController.signal]);
   };
 
+  const steerFromLinear = linearSteering(ctx, session, opencodeGeneration() === 2);
   const watchdog = startInnerActivityWatchdog({
     state,
     // model-stall budget: how long the orchestrator may stream NO progress
@@ -887,7 +915,10 @@ async function runTurns(ctx: AgentRunContext, session: OpencodeSession): Promise
     timeoutMs: AGENT_ACTIVITY_TIMEOUT_MS,
     abortTurn: () => turnController.abort(),
     onActivityTimeout: ctx.onActivityTimeout,
-    onTick: () => enforceLensBudgets(ctx, session),
+    onTick: () => {
+      enforceLensBudgets(ctx, session);
+      steerFromLinear();
+    },
   });
 
   // one salvage per run. the stall is provider-side, so a second attempt in

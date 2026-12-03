@@ -59,6 +59,7 @@ import { applyClaudeVertexEnv } from "../utils/vertex.ts";
 import {
   buildClaudePretoolGateSettings,
   buildClaudePretoolGateSource,
+  CLAUDE_POSTTOOL_HOOK_FILENAME,
   CLAUDE_PRETOOL_GATE_FILENAME,
   CLAUDE_SETTINGS_FILENAME,
   CLAUDE_STOP_HOOK_FILENAME,
@@ -1048,6 +1049,32 @@ function buildStopHookScript(): string {
   ].join("\n");
 }
 
+/**
+ * PostToolUse hook, installed only on a run a Linear session started: after each of the
+ * orchestrator's tool calls it asks the gate server for the session's new messages and hands them
+ * over as context for the next step. a subagent's call (non-empty `agent_id`) is skipped, so the
+ * message reaches the agent that can act on it.
+ */
+function buildPosttoolHookScript(): string {
+  return [
+    "#!/usr/bin/env bash",
+    "set -euo pipefail",
+    `url="\${${STOP_HOOK_GATE_URL_ENV}:-}"`,
+    'if [ -z "$url" ]; then exit 0; fi',
+    'agent=$(jq -r ".agent_id // \\"\\"")',
+    'if [ -n "$agent" ]; then exit 0; fi',
+    "response=$(curl -fsS --max-time 15 \"$url/posttool\" 2>/dev/null || printf '{}')",
+    'context=$(printf "%s" "$response" | jq -r ".context // \\"\\"")',
+    'if [ -z "$context" ]; then exit 0; fi',
+    'jq -n --arg context "$context" \'{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $context}}\'',
+    "",
+  ].join("\n");
+}
+
+function posttoolHookPath(ctx: AgentRunContext): string | null {
+  return ctx.payload.linearSession ? join(ctx.tmpdir, CLAUDE_POSTTOOL_HOOK_FILENAME) : null;
+}
+
 interface ManagedSettingsParams {
   ctx: AgentRunContext;
   stopHookPath: string | null;
@@ -1139,6 +1166,10 @@ function buildClaudeSettings(params: ManagedSettingsParams): Record<string, unkn
         hooks: [{ type: "command", command: params.stopHookPath }],
       },
     ];
+  }
+  const posttool = posttoolHookPath(params.ctx);
+  if (posttool) {
+    hooks.PostToolUse = [{ hooks: [{ type: "command", command: posttool }] }];
   }
   base.hooks = hooks;
   return base;
@@ -1285,6 +1316,8 @@ export const claude = agent({
     // `gateServer.ts` for the decision policy.
     const stopHookPath = join(ctx.tmpdir, CLAUDE_STOP_HOOK_FILENAME);
     writeFileSync(stopHookPath, buildStopHookScript(), { mode: 0o755 });
+    const posttool = posttoolHookPath(ctx);
+    if (posttool) writeFileSync(posttool, buildPosttoolHookScript(), { mode: 0o755 });
 
     const pretoolGate = writePretoolGateAssets({ ctx, stopHookPath });
 
