@@ -1544,7 +1544,7 @@ export const bundledProviders = {
   vercel: provider({
     // Vercel AI Gateway — one key serves every model it fronts. model IDs use
     // the models.dev `vercel` catalog's own naming (dotted versions, e.g.
-    // `anthropic/claude-opus-5.5`, `zai/glm-5.3`). effort ladders come from the
+    // `anthropic/claude-opus-5.5`, `zai/glm-5.4`). effort ladders come from the
     // gateway's OWN `/v1/models`, not models.dev — the two disagree routinely
     // (on 2026-09-22 they disagreed on all ten entries that drifted), and the
     // drift test reads the gateway for that reason. deliberately no
@@ -1635,7 +1635,7 @@ export const bundledProviders = {
       },
       glm: {
         displayName: "GLM",
-        resolve: "vercel/zai/glm-5.3",
+        resolve: "vercel/zai/glm-5.4",
         effort: ["low", "high", "max"],
       },
       "kimi-k3": {
