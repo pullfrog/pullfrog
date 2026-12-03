@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import * as yes from "yes";
 import { AGENT_BIN_DIR_RELPATH } from "../agents/nativeFsDenies.ts";
 import { log } from "./cli.ts";
+import { spawn } from "./subprocess.ts";
 
 export interface InstallFromNpmTarballParams {
   packageName: string;
@@ -51,6 +52,18 @@ interface NpmRegistryData {
 }
 
 /**
+ * npm's defaults wait 5 min a request with two retries, and its audit can walk every published
+ * version of a package, so a slow registry stalls an install for minutes before it fails (#1769,
+ * #1784). Every npm the CLI starts, opencode's in-process one included, begins from these; the
+ * runner's own `npm_config_*` still wins.
+ */
+export const NPM_BOUNDED_CONFIG = {
+  npm_config_audit: "false",
+  npm_config_fetch_timeout: "30000",
+  npm_config_fetch_retries: "1",
+};
+
+/**
  * The npm that launched this CLI through `npx`, run under our own node. A bare
  * `npm` resolves the runner's `externals/node24/bin/npm` first (the bootstrap
  * prepends that dir), and self-hosted pools ship it as a shim over a missing
@@ -58,10 +71,12 @@ interface NpmRegistryData {
  * uppercased npx's `npm_execpath` by the time any install runs. Every npm the CLI
  * spawns goes through this, not only the harness install (#1490).
  */
-export function resolveNpm(): { command: string; args: string[] } {
+export function resolveNpm() {
   const npmCli = process.env.NPM_EXECPATH;
-  if (npmCli?.endsWith("npm-cli.js")) return { command: process.execPath, args: [npmCli] };
-  return { command: "npm", args: [] };
+  if (npmCli?.endsWith("npm-cli.js")) {
+    return { command: process.execPath, args: [npmCli], env: NPM_BOUNDED_CONFIG };
+  }
+  return { command: "npm", args: [], env: NPM_BOUNDED_CONFIG };
 }
 
 /**
@@ -101,6 +116,12 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
 }
 
 /**
+ * One attempt's bound. A stalled fetch or `npm install` held runs 2-25 min until npm gave up;
+ * cut off here, the retry's fresh connection usually lands in seconds (#1784).
+ */
+const INSTALL_ATTEMPT_MS = 3 * 60_000;
+
+/**
  * each attempt starts from an empty tree, so it can retry once when the platform package fails to land
  * (#1679), and concurrent installs of one package share it rather than racing in that tree
  */
@@ -115,6 +136,13 @@ async function installTarballOnce(
 ) {
   rmSync(params.packageRoot, { recursive: true, force: true });
   const extractedDir = join(params.packageRoot, "package");
+  // here, not yes's `timeout`: that rejects the attempt while npm still writes the tree the retry clears
+  const deadline = new AbortController();
+  const reason = new Error(
+    `${params.packageName} did not install within ${INSTALL_ATTEMPT_MS / 1000}s`
+  );
+  setTimeout(() => deadline.abort(reason), INSTALL_ATTEMPT_MS).unref();
+  const signal = deadline.signal;
 
   // Resolve version if it's a range or "latest"
   let resolvedVersion = params.version;
@@ -126,7 +154,7 @@ async function installTarballOnce(
     const npmRegistry = process.env.NPM_REGISTRY || "https://registry.npmjs.org";
     log.debug(`» resolving version for ${params.version}...`);
     try {
-      const registryResponse = await fetch(`${npmRegistry}/${params.packageName}`);
+      const registryResponse = await fetch(`${npmRegistry}/${params.packageName}`, { signal });
       if (!registryResponse.ok) {
         throw new Error(`Failed to query registry: ${registryResponse.status}`);
       }
@@ -159,7 +187,7 @@ async function installTarballOnce(
   }
 
   log.debug(`» downloading from ${tarballUrl}...`);
-  const response = await fetch(tarballUrl);
+  const response = await fetch(tarballUrl, { signal });
   if (!response.ok) {
     throw new Error(`Failed to download tarball: ${response.status} ${response.statusText}`);
   }
@@ -167,7 +195,7 @@ async function installTarballOnce(
   // Write tarball to file
   if (!response.body) throw new Error("Response body is null");
   const fileStream = createWriteStream(tarballPath);
-  await pipeline(response.body, fileStream);
+  await pipeline(response.body, fileStream, { signal });
   log.debug(`» downloaded tarball to ${tarballPath}`);
 
   // Extract tarball
@@ -191,19 +219,22 @@ async function installTarballOnce(
     const npm = resolveNpm();
     // explicit, so a host `.npmrc` that omits optionals or skips scripts cannot skip the binary
     const installArgs = ["install", "--omit=dev", "--include=optional", "--ignore-scripts=false"];
-    const installResult = spawnSync(npm.command, [...npm.args, ...installArgs], {
+    const installResult = await spawn({
+      cmd: npm.command,
+      args: [...npm.args, ...installArgs],
       cwd: extractedDir,
-      stdio: "pipe",
-      encoding: "utf-8",
       // @anthropic-ai/claude-code (2.1.113+) guards its `prepare` script with an
       // `AUTHORIZED` env check that hard-fails any non-release install. we need
       // its `postinstall` (which copies the native binary from the platform
       // optionalDependency over the bin/claude.exe stub) to run, so we set the
       // flag to no-op the guard. harmless for packages without such a guard.
-      env: { ...process.env, AUTHORIZED: "1" },
+      env: { ...npm.env, ...process.env, AUTHORIZED: "1" },
+      signal,
+      killGroup: true,
+      activityTimeout: 0,
     });
     const npmOutput = `${installResult.stderr}${installResult.stdout}`.trim() || "Unknown error";
-    if (installResult.status !== 0) {
+    if (installResult.exitCode !== 0) {
       throw new Error(`Failed to install dependencies: ${npmOutput}`);
     }
     // npm exits 0 when an optional platform package fails to land, leaving the placeholder (#1679)

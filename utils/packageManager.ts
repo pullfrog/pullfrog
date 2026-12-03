@@ -286,7 +286,8 @@ async function installFallback(
       ? ["-c", "curl -fsSL https://deno.land/install.sh | sh"]
       : [...npm.args, "install", "-g", installSpec];
   const cmd = name === "deno" ? "sh" : npm.command;
-  const result = await runProvisioning({ cmd, args, echo: true });
+  const env = { ...npm.env, ...filterEnvForUntrustedCode() };
+  const result = await runProvisioning({ cmd, args, env, echo: true });
   if (result.exitCode !== 0) return result.stderr || `failed to install ${name}`;
   if (name === "deno") {
     prependSandboxedPath(join(process.env.HOME || "", ".deno", "bin"));

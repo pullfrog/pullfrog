@@ -74,6 +74,7 @@ import { isApiKeyAuthError } from "../utils/apiKeys.ts";
 import { log } from "../utils/cli.ts";
 import { installCodexAuth, installXaiAuth } from "../utils/codexHome.ts";
 import type { OAuthWriteback } from "../utils/codexRefreshDetect.ts";
+import { NPM_BOUNDED_CONFIG } from "../utils/install.ts";
 import { OAUTH_WRITEBACK_STATE } from "../utils/oauthWriteback.ts";
 import { openCodeHomeEnv, syncOpenCodeCredentials } from "../utils/openCodeModels.ts";
 import { findProviderErrorMatch } from "../utils/providerErrors.ts";
@@ -684,9 +685,7 @@ export const opencode = agent({
     const env: NodeJS.ProcessEnv & { OPENCODE_DB: string } = {
       // V1's first request awaits an npm install of `@opencode-ai/plugin` into every config dir. its audit
       // walks ~12k published versions (minutes of CPU), and npm waits 5 min a request (#1769)
-      npm_config_audit: "false",
-      npm_config_fetch_timeout: "30000",
-      npm_config_fetch_retries: "1",
+      ...NPM_BOUNDED_CONFIG,
       ...process.env,
       ...homeEnv,
       PWD: repoDir,
