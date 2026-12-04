@@ -1,9 +1,5 @@
 import type { ToolContext } from "../mcp/server.ts";
-import {
-  CLAUDE_CODE_ONLY_CREDENTIALS,
-  getProviderGatewayUrl,
-  stripProviderPrefix,
-} from "../models.ts";
+import { stripProviderPrefix } from "../models.ts";
 import type { ToolState } from "../toolState.ts";
 import { CredentialPoolRefusedError, subscriptionLimits } from "./apiKeys.ts";
 import { log } from "./cli.ts";
@@ -50,12 +46,7 @@ async function probeReset(toolState: ToolState): Promise<Date | undefined> {
   const name = subscriptionNameSchema.safeParse(subscriptionFor(toolState.model)?.env);
   const value = name.success ? process.env[name.data] : undefined;
   if (!name.success || !value) return undefined;
-  // opencode never reports its credential. with no gateway it takes a subscription over a key, Claude's aside
-  const onSubscription =
-    toolState.agent === "opencode"
-      ? !getProviderGatewayUrl(toolState.model) && !CLAUDE_CODE_ONLY_CREDENTIALS.includes(name.data)
-      : toolState.credential === "subscription";
-  if (!onSubscription) return undefined;
+  if (toolState.credential !== "subscription") return undefined;
   const model = stripProviderPrefix(toolState.model);
   const verdict = await probeSubscription({ name: name.data, value, model });
   if (verdict.status === "exhausted") return verdict.resetAt;

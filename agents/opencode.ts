@@ -62,7 +62,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Agent, fetch as undiciFetch } from "undici";
 import * as yes from "yes";
 import { pullfrogMcpName } from "../external.ts";
-import { BEDROCK_MODEL_ID_ENV } from "../models.ts";
+import { BEDROCK_MODEL_ID_ENV, getProviderGatewayUrl } from "../models.ts";
 import {
   AGENT_ACTIVITY_TIMEOUT_MS,
   AGENT_FIRST_EVENT_TIMEOUT_MS,
@@ -118,6 +118,7 @@ import {
 import { hasDeliveredReview, runPostRunRetryLoop } from "./postRun.ts";
 import { REVIEWER_AGENT_NAME } from "./reviewer.ts";
 import {
+  type AgentCredential,
   type AgentResult,
   type AgentRunContext,
   agent,
@@ -365,6 +366,26 @@ function bootOpencodeServer(params: {
     }, SERVE_BIND_TIMEOUT_MS);
     bootTimeout.unref?.();
   });
+}
+
+/** flat-rate plans opencode reaches with a key of their own, so the key moves no per-token money. */
+const FLAT_RATE_PROVIDERS = ["opencode-go", "kimi-for-coding"];
+
+/** the credential `model` runs on: a gateway outranks a subscription chain, which outranks a key. */
+function openCodeCredential(input: {
+  model: string | undefined;
+  codexAuth: boolean;
+  xaiAuth: boolean;
+}): AgentCredential | undefined {
+  const provider = input.model?.split("/")[0];
+  if (!provider) return undefined;
+  if (provider === "amazon-bedrock") return "bedrock";
+  if (provider === "google-vertex") return "vertex";
+  if (getProviderGatewayUrl(input.model)) return "gateway";
+  if (provider === "openai" && input.codexAuth) return "subscription";
+  if (provider === "xai" && input.xaiAuth) return "subscription";
+  if (FLAT_RATE_PROVIDERS.includes(provider)) return "subscription";
+  return "api_key";
 }
 
 /**
@@ -765,6 +786,11 @@ export const opencode = agent({
     }
     // the credential pool may have swapped a chain since main.ts's capture imported it.
     syncOpenCodeCredentials({ cliPath, env });
+    ctx.toolState.credential = openCodeCredential({
+      model,
+      codexAuth: codexAuth !== null,
+      xaiAuth: xaiAuth !== null,
+    });
 
     log.debug(
       `» starting Pullfrog (OpenCode V${opencodeGeneration()}, in-process SDK): ${cliPath}`
