@@ -217,7 +217,8 @@ type FetchBeforeShaParams = {
   sha: string;
   gitToken: string;
   refreshGitToken?: ((stale: string) => Promise<string>) | undefined;
-  isShallow: boolean;
+  /** commits of history to bring with it on a shallow clone */
+  depth: number | undefined;
   signal: AbortSignal;
 };
 
@@ -231,20 +232,11 @@ async function fetchBeforeSha(params: FetchBeforeShaParams): Promise<string | un
   if (hasLocalCommit(params.sha)) return undefined;
   const short = params.sha.slice(0, 7);
   try {
-    // NOT `--depth=1`: that lands `beforeSha` as a brand-new shallow root with
-    // zero ancestry, which is strictly worse than not fetching it — `cat-file`
-    // then succeeds, so nothing retries, while every `merge-base` against it
-    // fails and the incremental diff silently never computes. 174 of 744
-    // IncrementalReview runs lost their delta this way (#1139).
-    // `DEEPEN_RETRY_DEPTH` is this repo's existing "clears the merge base on
-    // most real-world PRs without downloading full history" bound.
+    // `--deepen` extends only the roots the server reaches from its refs, which a force-pushed
+    // old head is not, so this fetch alone must reach the merge base: `--depth=1` lost 174 of 744
+    // incremental diffs (#1139), and a flat 1000 cost a monorepo's re-review 2-4 min (#1795)
     await $gitFetchWithDeepen(
-      [
-        "--no-tags",
-        ...(params.isShallow ? [`--depth=${DEEPEN_RETRY_DEPTH}`] : []),
-        "origin",
-        params.sha,
-      ],
+      ["--no-tags", ...(params.depth ? [`--depth=${params.depth}`] : []), "origin", params.sha],
       { token: params.gitToken, refreshGitToken: params.refreshGitToken, signal: params.signal },
       `before_sha ${short}`
     );
@@ -531,8 +523,23 @@ export async function checkoutPrBranch(
     repoState.checkoutSha = pr.headSha;
   }
 
+  // on a shallow clone `before_sha`'s compare sizes the deepen below, and on a clone of one commit
+  // its own fetch too; a deeper clone keeps the flat bound, since a sized depth cuts its history
+  const comparingBeforeSha =
+    isShallow && beforeSha
+      ? octokit.rest.repos.compareCommits({ owner, repo: name, base: pr.baseRef, head: beforeSha })
+      : undefined;
   const beforeShaUnavailable = beforeSha
-    ? await fetchBeforeSha({ sha: beforeSha, gitToken, refreshGitToken, isShallow, signal })
+    ? await fetchBeforeSha({
+        sha: beforeSha,
+        gitToken,
+        refreshGitToken,
+        depth: await comparingBeforeSha?.then(
+          (comparison) => (tipOnly.length ? comparison.data.ahead_by + 10 : DEEPEN_RETRY_DEPTH),
+          () => DEEPEN_RETRY_DEPTH
+        ),
+        signal,
+      })
     : undefined;
   const reachableBeforeSha = beforeSha && !beforeShaUnavailable ? beforeSha : undefined;
 
@@ -554,14 +561,7 @@ export async function checkoutPrBranch(
           base: pr.baseRef,
           head: pr.headSha,
         }),
-        reachableBeforeSha
-          ? octokit.rest.repos.compareCommits({
-              owner,
-              repo: name,
-              base: pr.baseRef,
-              head: reachableBeforeSha,
-            })
-          : undefined,
+        reachableBeforeSha ? comparingBeforeSha : undefined,
       ]);
       deepenDepth =
         Math.max(
