@@ -39,22 +39,17 @@ export function codexSandboxMode(payload: { push: PushPermission }) {
 
 /**
  * how the agent edits a file Pullfrog seeded in the run tmpdir (the PR summary, the learnings
- * files), read as "edit it in place <this>"; null when it has no way to. codex's own write tool
- * can't reach the tmpdir, so it writes through the MCP shell (#1761), and the reason given has to
- * answer what codex told the model about its sandbox, or the model declines (#1791).
+ * files), read as "edit it in place <this>"; null when it has no way to. codex's native writes fail
+ * on most Linux runners and in a read-only sandbox, and GPT-6.2 Astra refused to write through the
+ * MCP shell there however the prompt explained it (#1791), so codex gets a tool for it.
  */
 export function runFileEditPath(ctx: {
   agentId: AgentId;
-  payload: { shell: ShellPermission; push: PushPermission };
+  payload: { shell: ShellPermission };
 }): string | null {
   if (ctx.agentId !== "codex") return "with your native file tools";
   if (ctx.payload.shell === "disabled") return null;
-  const shell = `\`${formatMcpToolRef(ctx.agentId, "shell")}\``;
-  const reach =
-    codexSandboxMode(ctx.payload) === "read-only"
-      ? "which runs outside your read-only sandbox and can write it"
-      : "which can write it although it is outside your writable workspace";
-  return `through ${shell}, ${reach} (a copy anywhere else is never read)`;
+  return `with \`${formatMcpToolRef(ctx.agentId, "edit_notes_file")}\``;
 }
 
 /**

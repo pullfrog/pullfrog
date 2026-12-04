@@ -55,7 +55,7 @@ function isGitConfig(ctx: ToolContext, fd: number): boolean {
 
 /** the path `fd` is actually open on. on Linux it comes from the descriptor itself, so a symlink
  * swapped in after the check cannot redirect the read. */
-function openedPath(fd: number, real: string): string {
+export function openedPath(fd: number, real: string): string {
   return process.platform === "linux" ? readlinkSync(`/proc/self/fd/${fd}`) : real;
 }
 

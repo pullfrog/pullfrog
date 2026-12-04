@@ -40,6 +40,7 @@ import { GetIssueCommentsTool } from "./issueComments.ts";
 import { GetIssueEventsTool } from "./issueEvents.ts";
 import { IssueInfoTool } from "./issueInfo.ts";
 import { AddLabelsTool, RemoveLabelsTool } from "./labels.ts";
+import { EditNotesFileTool } from "./notesFile.ts";
 import { SetOutputTool } from "./output.ts";
 import { CreatePullRequestTool, UpdatePullRequestBodyTool } from "./pr.ts";
 import { PullRequestInfoTool } from "./prInfo.ts";
@@ -251,6 +252,9 @@ export function buildOrchestratorTools(
   // on repos where plain git commit + push_branch is the canonical flow
   if (ctx.signedCommits) {
     tools.push(CommitChangesTool(ctx));
+  }
+  if (ctx.agentId === "codex" && ctx.payload.shell !== "disabled") {
+    tools.push(EditNotesFileTool(ctx));
   }
   return tools;
 }

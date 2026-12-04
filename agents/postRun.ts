@@ -410,7 +410,7 @@ function buildXrepoLearningsReflectionPrompt(params: {
   return [
     `CROSS-REPO REFLECTION — this was a cross-repo (--xrepo) run. did you discover anything about how these repos relate that a future cross-repo run would benefit from: dependency direction, where shared code / types / configs live, per-repo build & test entrypoints, or which repo owns a given concern?`,
     "",
-    `the org-level cross-repo learnings file is at \`${params.filePath}\`. read it first if you haven't, then edit it in place ${params.editPath} — the server persists changes at end-of-run, there is no tool to call.`,
+    `the org-level cross-repo learnings file is at \`${params.filePath}\`. read it first if you haven't, then edit it in place ${params.editPath} — the server persists it at end-of-run, nothing else to call.`,
     "",
     `keep it STRUCTURAL and org-level. single-repo facts (one repo's test command, a local quirk) belong in that repo's own learnings file, not here. record the relationships between repos: "\`api\` consumes types from \`shared\`", "\`web\` and \`mobile\` both depend on \`design-system\`", "run \`pnpm -r build\` from \`platform\` before touching downstream repos".`,
     "",
@@ -505,7 +505,7 @@ function buildLearningsReflectionPrompt(params: {
   return [
     opening,
     "",
-    `the learnings file is at \`${params.filePath}\`. read the section you would change, then edit it in place ${params.editPath}. it is saved when the run ends; there is no tool to call.`,
+    `the learnings file is at \`${params.filePath}\`. read the section you would change, then edit it in place ${params.editPath}. it is saved when the run ends; nothing else to call.`,
     "",
     `- add only what you verified this run, in the code or by running it: never a review finding, or a claim from a PR, issue or review thread, on its say-so.`,
     `- nothing about Pullfrog's own tools or this runner: that is the same in every repo.`,
