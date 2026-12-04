@@ -7,10 +7,10 @@ import {
   stripExistingFooter,
   VERDICT_REFUSED_MARKER,
 } from "../utils/buildPullfrogFooter.ts";
+import { postChatActivity } from "../utils/chatSession.ts";
 import { log } from "../utils/cli.ts";
 import { fixDoubleEscapedString } from "../utils/fixDoubleEscapedString.ts";
 import { isPullfrog } from "../utils/isPullfrog.ts";
-import { postLinearActivity } from "../utils/linearSession.ts";
 import { countOutstandingPullfrogThreads } from "../utils/outstandingThreads.ts";
 import { patchWorkflowRunFields } from "../utils/patchWorkflowRunFields.ts";
 import {
@@ -254,9 +254,9 @@ export async function reportProgress(
   if (!params.liveProgress) {
     const previous = ctx.toolState.lastProgressBody;
     ctx.toolState.lastProgressBody = body;
-    // a Linear session gets each report once the next supersedes it; the last is the run's answer
+    // a chat session gets each report once the next supersedes it; the last is the run's answer
     if (previous && previous !== body) {
-      await postLinearActivity(ctx, { type: "thought", body: previous });
+      await postChatActivity(ctx, { type: "thought", body: previous });
     }
   }
 

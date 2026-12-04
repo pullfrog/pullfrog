@@ -218,7 +218,7 @@ export interface AgentRunContext {
    * empty string when the run wasn't context-resolved (e.g. local dry-runs).
    */
   apiToken: string;
-  /** the GitHub Actions run id; with `apiToken`, how a run reaches its Linear session mid-run. */
+  /** the GitHub Actions run id; with `apiToken`, how a run reaches its chat session mid-run. */
   runId?: number | undefined;
 }
 

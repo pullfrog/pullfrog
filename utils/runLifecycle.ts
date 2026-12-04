@@ -32,10 +32,10 @@ import { approveAfterFix } from "../mcp/review.ts";
 import type { ToolContext } from "../mcp/server.ts";
 import type { ToolState } from "../toolState.ts";
 import { autoMergeAfterApprove } from "./autoMerge.ts";
+import { postChatActivity, postChatPlan, reportsToChat } from "./chatSession.ts";
 import { formatUsageSummary, log, writeSummary } from "./cli.ts";
 import { reportErrorToComment } from "./errorReport.ts";
 import { persistLearnings, persistXrepoLearnings } from "./learnings.ts";
-import { postLinearActivity, postLinearPlan } from "./linearSession.ts";
 import { persistSummary } from "./prSummary.ts";
 import { postReviewCleanup } from "./reviewCleanup.ts";
 import { type RenderedRunError, renderRunError } from "./runErrorRenderer.ts";
@@ -163,18 +163,18 @@ export async function finalizeSuccessRun(input: {
     log.debug(`job summary write failed: ${error}`);
   }
 
-  // a Linear session's answer; a run that fails is reported there by the server, which also sees
+  // a chat session's answer; a run that fails is reported there by the server, which also sees
   // the runs that never started
-  if (input.result.success) {
+  if (input.result.success && reportsToChat(input.toolContext)) {
     // the plan as the GitHub comment's final snapshot shows it: what the agent left open is done
     const tracker = input.toolState.todoTracker;
     if (tracker?.hasPublished) {
       tracker.cancel();
       await tracker.settled();
-      await postLinearPlan(input.toolContext, tracker.snapshot({ completeInProgress: true }));
+      await postChatPlan(input.toolContext, tracker.snapshot({ completeInProgress: true }));
     }
     const answer = input.toolState.lastProgressBody || input.result.output;
-    if (answer) await postLinearActivity(input.toolContext, { type: "response", body: answer });
+    if (answer) await postChatActivity(input.toolContext, { type: "response", body: answer });
   }
 
   if (input.toolState.output) {

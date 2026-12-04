@@ -71,11 +71,11 @@ import {
 } from "../utils/activity.ts";
 import type { AgentDiagnostic } from "../utils/agentHangReport.ts";
 import { isApiKeyAuthError } from "../utils/apiKeys.ts";
+import { readChatInbox, renderChatMessages, reportsToChat } from "../utils/chatSession.ts";
 import { log } from "../utils/cli.ts";
 import { installCodexAuth, installXaiAuth } from "../utils/codexHome.ts";
 import type { OAuthWriteback } from "../utils/codexRefreshDetect.ts";
 import { NPM_BOUNDED_CONFIG } from "../utils/install.ts";
-import { readLinearInbox, renderLinearMessages, reportsToLinear } from "../utils/linearSession.ts";
 import { OAUTH_WRITEBACK_STATE } from "../utils/oauthWriteback.ts";
 import { openCodeHomeEnv, syncOpenCodeCredentials } from "../utils/openCodeModels.ts";
 import { findProviderErrorMatch } from "../utils/providerErrors.ts";
@@ -537,25 +537,25 @@ function noteOrchestrator(session: OpencodeSession, text: string): void {
   session.note(text).catch((err) => log.debug(`» could not note the orchestrator: ${String(err)}`));
 }
 
-/** how often a run from Linear reads its session's inbox */
-const LINEAR_INBOX_INTERVAL_MS = 15_000;
+/** how often a run from a chat reads its session's inbox */
+const CHAT_INBOX_INTERVAL_MS = 15_000;
 
 /**
- * hands the messages sent in a run's Linear session to the orchestrator at its next step. a V1
+ * hands the messages sent in a run's chat session to the orchestrator at its next step. a V1
  * session takes no note, so it never reads the inbox: its messages wait for the follow-up run the
  * server starts when this one ends.
  */
-function linearSteering(ctx: AgentRunContext, session: OpencodeSession, canNote: boolean) {
+function chatSteering(ctx: AgentRunContext, session: OpencodeSession, canNote: boolean) {
   let readAt = 0;
   let reading = false;
   return () => {
-    if (!canNote || !reportsToLinear(ctx) || reading) return;
-    if (Date.now() - readAt < LINEAR_INBOX_INTERVAL_MS) return;
+    if (!canNote || !reportsToChat(ctx) || reading) return;
+    if (Date.now() - readAt < CHAT_INBOX_INTERVAL_MS) return;
     readAt = Date.now();
     reading = true;
-    void readLinearInbox(ctx)
+    void readChatInbox(ctx)
       .then((messages) => {
-        if (messages.length > 0) noteOrchestrator(session, renderLinearMessages(messages));
+        if (messages.length > 0) noteOrchestrator(session, renderChatMessages(messages));
       })
       .finally(() => {
         reading = false;
@@ -930,7 +930,7 @@ async function runTurns(ctx: AgentRunContext, session: OpencodeSession): Promise
     return AbortSignal.any([runController.signal, turnController.signal]);
   };
 
-  const steerFromLinear = linearSteering(ctx, session, opencodeGeneration() === 2);
+  const steerFromChat = chatSteering(ctx, session, opencodeGeneration() === 2);
   const watchdog = startInnerActivityWatchdog({
     state,
     // model-stall budget: how long the orchestrator may stream NO progress
@@ -945,7 +945,7 @@ async function runTurns(ctx: AgentRunContext, session: OpencodeSession): Promise
     onActivityTimeout: ctx.onActivityTimeout,
     onTick: () => {
       enforceLensBudgets(ctx, session);
-      steerFromLinear();
+      steerFromChat();
     },
   });
 

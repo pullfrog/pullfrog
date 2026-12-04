@@ -539,8 +539,13 @@ export interface WriteablePayload {
    */
   rollouts?: string[] | undefined;
   /**
-   * the Linear agent session this run works for: its progress, plan and answer go there, since
-   * the run has no GitHub thread of its own. see wiki/linear.md.
+   * the chat (Linear, Slack) whose session started this run: its progress, plan and answer go
+   * there, since the run has no GitHub thread of its own. opaque to the runner. see wiki/chat.md.
+   */
+  chatSession?: string | undefined;
+  /**
+   * a Linear run's session id, beside `chatSession`. read by actions from 0.1.163 until the release that
+   * carries pullfrog/app#1787, which report to `/api/runtime/linear`; this build ignores it.
    */
   linearSession?: string | undefined;
 }

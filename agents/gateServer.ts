@@ -22,8 +22,8 @@
  * so `finalizeAgentResult` can render the terminal `AgentResult.success =
  * false` — that state cannot be set from a stdout-only hook.
  *
- * `/posttool` answers the PostToolUse hook a run started from Linear installs: the messages sent
- * in its Linear session since the last read, as context for the agent's next step. a stop reads
+ * `/posttool` answers the PostToolUse hook a run started from a chat installs: the messages sent
+ * in its chat session since the last read, as context for the agent's next step. a stop reads
  * them too, so a message that arrives after the last tool call still reaches the agent.
  *
  * `/pretool` answers the PreToolUse hook (see `claudePretoolGate.ts`) with the
@@ -33,8 +33,8 @@
  */
 import { createServer, type ServerResponse } from "node:http";
 import { watchdogBudgetMs } from "../utils/activity.ts";
+import { readChatInbox, renderChatMessages, reportsToChat } from "../utils/chatSession.ts";
 import { log } from "../utils/cli.ts";
-import { readLinearInbox, renderLinearMessages, reportsToLinear } from "../utils/linearSession.ts";
 import { buildPostRunPrompt, buildReflectionPrompt, collectPostRunIssues } from "./postRun.ts";
 import { REVIEWER_AGENT_NAME } from "./reviewer.ts";
 import {
@@ -68,23 +68,23 @@ interface GateState {
   /** each `reviewfrog` lens's first gated tool call, by `agent_id` */
   lensStartedAt: Map<string, number>;
   stoppedLenses: Set<string>;
-  /** when the Linear session's inbox was last read, so a burst of tool calls reads it once */
+  /** when the chat session's inbox was last read, so a burst of tool calls reads it once */
   inboxReadAt: number;
 }
 
-/** how often a tool call may read a Linear session's inbox; a stop always reads it */
+/** how often a tool call may read a chat session's inbox; a stop always reads it */
 const INBOX_INTERVAL_MS = 15_000;
 
-/** a Linear session's new messages as steering text, or null when there are none to hand over */
-async function takeLinearMessages(state: GateState, force: boolean): Promise<string | null> {
-  if (!reportsToLinear(state.ctx)) return null;
+/** a chat session's new messages as steering text, or null when there are none to hand over */
+async function takeChatMessages(state: GateState, force: boolean): Promise<string | null> {
+  if (!reportsToChat(state.ctx)) return null;
   const now = Date.now();
   if (!force && now - state.inboxReadAt < INBOX_INTERVAL_MS) return null;
   state.inboxReadAt = now;
-  const messages = await readLinearInbox(state.ctx);
+  const messages = await readChatInbox(state.ctx);
   if (messages.length === 0) return null;
-  log.info(`» gate-server: handing ${messages.length} Linear message(s) to the agent`);
-  return renderLinearMessages(messages);
+  log.info(`» gate-server: handing ${messages.length} chat message(s) to the agent`);
+  return renderChatMessages(messages);
 }
 
 type StopDecision = { block: false } | { block: true; reason: string };
@@ -96,7 +96,7 @@ async function decideStop(state: GateState): Promise<StopDecision> {
     return { block: false };
   }
   // a message sent while the agent worked is the next thing it does, and costs no retry budget
-  const steering = await takeLinearMessages(state, true);
+  const steering = await takeChatMessages(state, true);
   if (steering) return { block: true, reason: steering };
   const issues = await collectPostRunIssues(state.ctx, {
     skipSummaryStale: state.summaryStaleNudged,
@@ -182,7 +182,7 @@ export async function startGateServer(ctx: AgentRunContext): Promise<GateServerH
           return;
         }
         if (path === "/posttool") {
-          reply(res, { context: await takeLinearMessages(state, false) });
+          reply(res, { context: await takeChatMessages(state, false) });
           return;
         }
         const query = new URL(req.url ?? "", "http://gate").searchParams;

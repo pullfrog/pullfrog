@@ -50,7 +50,7 @@ export const CLAUDE_PRETOOL_GATE_FILENAME = "pullfrog-pretool-gate.mjs" as const
  * per-run tmpdir alongside the gate. named here so the hook-asset seal
  * (nativeFsDenies.ts) and the writers in claude.ts share one source. */
 export const CLAUDE_STOP_HOOK_FILENAME = "pullfrog-stop-hook.sh" as const;
-/** the PostToolUse hook that hands a Linear session's new messages to the running agent */
+/** the PostToolUse hook that hands a chat session's new messages to the running agent */
 export const CLAUDE_POSTTOOL_HOOK_FILENAME = "pullfrog-posttool-hook.sh" as const;
 export const CLAUDE_SETTINGS_FILENAME = "pullfrog-claude-settings.json" as const;
 

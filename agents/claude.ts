@@ -1050,7 +1050,7 @@ function buildStopHookScript(): string {
 }
 
 /**
- * PostToolUse hook, installed only on a run a Linear session started: after each of the
+ * PostToolUse hook, installed only on a run a chat session started: after each of the
  * orchestrator's tool calls it asks the gate server for the session's new messages and hands them
  * over as context for the next step. a subagent's call (non-empty `agent_id`) is skipped, so the
  * message reaches the agent that can act on it.
@@ -1072,7 +1072,7 @@ function buildPosttoolHookScript(): string {
 }
 
 function posttoolHookPath(ctx: AgentRunContext): string | null {
-  return ctx.payload.linearSession ? join(ctx.tmpdir, CLAUDE_POSTTOOL_HOOK_FILENAME) : null;
+  return ctx.payload.chatSession ? join(ctx.tmpdir, CLAUDE_POSTTOOL_HOOK_FILENAME) : null;
 }
 
 interface ManagedSettingsParams {

@@ -37,6 +37,7 @@ import {
 } from "./utils/apiKeys.ts";
 import { formatCommercialGateSummary } from "./utils/billingErrors.ts";
 import { resolveBody } from "./utils/body.ts";
+import { postChatPlan } from "./utils/chatSession.ts";
 import { log } from "./utils/cli.ts";
 import { installCodenav, logCodenavCalls } from "./utils/codenav.ts";
 import { installCodexAuth, installXaiAuth, PULLFROG_DATA_DIR } from "./utils/codexHome.ts";
@@ -68,7 +69,6 @@ import {
   trackLearningsReads,
 } from "./utils/learnings.ts";
 import { describeSetupFailure, executeLifecycleHook } from "./utils/lifecycle.ts";
-import { postLinearPlan } from "./utils/linearSession.ts";
 import { buildModelAccessError, decideModelAccess } from "./utils/modelAccess.ts";
 import { normalizeEnv, sanitizeSecret } from "./utils/normalizeEnv.ts";
 import {
@@ -982,7 +982,7 @@ export async function main(): Promise<MainResult> {
     todoTracker = createTodoTracker(async (body, todos) => {
       if (progressCallbackDisabled || !toolContext) return;
       try {
-        await postLinearPlan(toolContext, todos);
+        await postChatPlan(toolContext, todos);
         // liveProgress: this is the auto-rendered checklist, not a deliberate
         // final answer — must not flip wasUpdated / lastProgressBody (see #868).
         await reportProgress(toolContext, { body, liveProgress: true });

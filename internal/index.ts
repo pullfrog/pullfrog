@@ -179,6 +179,7 @@ export {
   parseTimeString,
   TIMEOUT_DISABLED,
 } from "../utils/time.ts";
+export { vercelBypassSecretFor } from "../utils/vercelBypass.ts";
 export { getHarnessPins } from "../utils/version.ts";
 export type { XaiAuthBody } from "../utils/xaiOAuth.ts";
 export {
