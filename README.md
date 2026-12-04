@@ -56,6 +56,7 @@ No API key required. Connect a coding-agent plan once and every run bills agains
 | [Codex / ChatGPT](https://pullfrog.com/docs/codex) | `npx pullfrog auth codex` |
 | [Grok](https://pullfrog.com/docs/grok) | `npx pullfrog auth grok` |
 | [Kimi Code](https://pullfrog.com/docs/kimi-code) | a Kimi Code key as `KIMI_API_KEY` |
+| [MiniMax M Plan](https://platform.minimax.io/docs/m-plan/intro) | an M Plan key as `MINIMAX_API_KEY`, with `model: minimax-coding-plan/minimax-m4` |
 | [OpenCode Go](https://pullfrog.com/docs/providers#opencode-zen-and-opencode-go) | an OpenCode key as `OPENCODE_API_KEY` |
 
 ## Or bring your own model

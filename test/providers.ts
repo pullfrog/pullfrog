@@ -108,6 +108,20 @@ export const providers: ProviderEntry[] = [
     noCiCredential: true,
   },
   {
+    // no MINIMAX_API_KEY in CI yet. `openrouter/minimax-m3` and
+    // `openrouter/minimax-flash` keep the models under test meanwhile.
+    name: "minimax",
+    flagship: "minimax/minimax-m4",
+    agent: "opencode",
+    noCiCredential: true,
+  },
+  {
+    name: "minimax-coding-plan",
+    flagship: "minimax-coding-plan/minimax-m4",
+    agent: "opencode",
+    noCiCredential: true,
+  },
+  {
     // one gateway key fronts every vendor; sonnet is the standard tier there too.
     name: "vercel",
     flagship: "vercel/claude-sonnet",

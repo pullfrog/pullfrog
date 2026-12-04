@@ -297,6 +297,22 @@ export function openRouterProvider(policy: OpenRouterDataCollection | undefined)
 }
 
 /**
+ * opencode V2's built-in MiniMax provider declares no variants for M4 or M3.1 Flash, so the
+ * catalog rung is dropped (`sessionModel` in opencode2.ts) and the run gets no effort. declaring
+ * the ladder here restores it; each variant becomes the request's `output_config.effort`. no
+ * MiniMax provider has a gateway entry, so `providerGatewayOverride` never replaces this block.
+ */
+export function minimaxEffortVariants(
+  model: string | undefined
+): Record<string, { models: Record<string, { variants: Record<string, { effort: string }> }> }> {
+  const alias = modelAliases.find((a) => !a.fallback && a.resolve === model);
+  if (!model || !alias?.effort || !alias.provider.startsWith("minimax")) return {};
+  const slash = model.indexOf("/");
+  const variants = Object.fromEntries(alias.effort.map((rung) => [rung, { effort: rung }]));
+  return { [model.slice(0, slash)]: { models: { [model.slice(slash + 1)]: { variants } } } };
+}
+
+/**
  * Read-only `reviewfrog` subagent for lens-based review. Non-mutative +
  * non-recursive — enforced by the system prompt in reviewer.ts.
  *

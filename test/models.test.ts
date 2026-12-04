@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { minimaxEffortVariants } from "../agents/opencodeShared.ts";
 import {
   getModelEnvVars,
   modelAliases,
+  preferredStoredModel,
   resolveCliModel,
   resolveDisplayAlias,
   resolveModelRung,
   resolveOpenRouterModel,
 } from "../models.ts";
+import type { ResolvedPayload } from "../utils/payload.ts";
+import { resolveRunEffort } from "../utils/runEffort.ts";
 
 describe("GPT Astra routing and effort", () => {
   it.each([
@@ -24,6 +28,41 @@ describe("GPT Astra routing and effort", () => {
       expect(resolveModelRung({ slug, useOpenRouter, position: 0 })).toBe("low");
       expect(resolveModelRung({ slug, useOpenRouter, position: 1 })).toBe("max");
     }
+  });
+});
+
+describe("MiniMax direct and M Plan routes", () => {
+  it("applies effort to a raw minimax-coding-plan specifier", () => {
+    const run = resolveRunEffort({
+      payload: { effort: 1 } as ResolvedPayload,
+      resolvedModel: "minimax-coding-plan/MiniMax-M4",
+    });
+    expect(run.alias?.slug).toBe("minimax-coding-plan/minimax-m4");
+    expect(run.rung).toBe("max");
+  });
+
+  it.each(["minimax", "minimax-coding-plan"])("%s/minimax-m4 needs MINIMAX_API_KEY", (provider) => {
+    const resolved = resolveCliModel(`${provider}/minimax-m4`);
+    expect(resolved).toBe(`${provider}/MiniMax-M4`);
+    expect(getModelEnvVars(resolved ?? "")).toEqual(["MINIMAX_API_KEY"]);
+  });
+
+  it("declares the effort ladder as opencode variants, which V2 omits for MiniMax", () => {
+    const rungs = ["low", "medium", "high", "xhigh", "max"];
+    expect(minimaxEffortVariants("minimax-coding-plan/MiniMax-M4")).toEqual({
+      "minimax-coding-plan": {
+        models: {
+          "MiniMax-M4": { variants: Object.fromEntries(rungs.map((r) => [r, { effort: r }])) },
+        },
+      },
+    });
+    expect(minimaxEffortVariants("minimax/MiniMax-M3")).toEqual({});
+    expect(minimaxEffortVariants("openrouter/minimax/minimax-m4")).toEqual({});
+    expect(minimaxEffortVariants(undefined)).toEqual({});
+  });
+
+  it("auto-selects the pay-as-you-go flagship from MINIMAX_API_KEY alone", () => {
+    expect(preferredStoredModel({ secretNames: ["MINIMAX_API_KEY"] })).toBe("minimax/minimax-m4");
   });
 });
 
@@ -79,6 +118,9 @@ const BYOK_ONLY_MODELS = new Set<string>([
   "kimi-for-coding/kimi-k3-256k",
   "kimi-for-coding/kimi-k2",
   "kimi-for-coding/kimi-k2-highspeed",
+  // the same reason for a MiniMax M Plan subscription.
+  "minimax-coding-plan/minimax-m4",
+  "minimax-coding-plan/minimax-flash",
   // OpenRouter dropped every LongCat on 2026-11-21.
   "opencode-go/longcat",
 ]);

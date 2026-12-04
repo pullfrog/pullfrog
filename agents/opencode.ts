@@ -108,6 +108,7 @@ import {
   azureProvider,
   buildReviewerAgentConfig,
   installOpencodeCli,
+  minimaxEffortVariants,
   type OpenCodeConfig,
   openAICompatibleProvider,
   openRouterDataCollection,
@@ -177,6 +178,7 @@ function buildSecurityConfig(ctx: AgentRunContext, model: string | undefined): O
       openrouter: openRouterProvider(openRouterDataCollection(ctx)),
       ...openAICompatibleProvider(model),
       ...azureProvider(model),
+      ...minimaxEffortVariants(model),
       ...providerGatewayOverride(model),
     },
   };

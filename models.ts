@@ -590,6 +590,54 @@ export const bundledProviders = {
       },
     },
   }),
+  // MiniMax pay-as-you-go. models.dev carries `minimax` (`https://api.minimax.io/anthropic/v1`,
+  // npm `@ai-sdk/anthropic`), so like `meta` this is a registry entry and nothing more.
+  minimax: provider({
+    displayName: "MiniMax",
+    envVars: ["MINIMAX_API_KEY"],
+    models: {
+      "minimax-m4": {
+        displayName: "MiniMax M4",
+        resolve: "minimax/MiniMax-M4",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+        openRouterResolve: "openrouter/minimax/minimax-m4",
+        preferred: true,
+      },
+      "minimax-m3": {
+        displayName: "MiniMax M3",
+        resolve: "minimax/MiniMax-M3",
+        openRouterResolve: "openrouter/minimax/minimax-m3",
+      },
+      "minimax-flash": {
+        displayName: "MiniMax Flash",
+        resolve: "minimax/MiniMax-M3.1-Flash",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+        openRouterResolve: "openrouter/minimax/minimax-m3.1-flash",
+      },
+    },
+  }),
+  // the same models billed against a MiniMax M Plan subscription. MiniMax serves both on one
+  // endpoint and bills by which key is sent, so the two providers share `MINIMAX_API_KEY` the way
+  // Zen and Go share `OPENCODE_API_KEY`. `minimax` comes first so key-only auto-select never
+  // reports a pay-as-you-go run at the plan's zero cost. no `openRouterResolve`, as with
+  // `kimi-for-coding`: OpenRouter cannot spend a subscription.
+  "minimax-coding-plan": provider({
+    displayName: "MiniMax M Plan",
+    envVars: ["MINIMAX_API_KEY"],
+    models: {
+      "minimax-m4": {
+        displayName: "MiniMax M4",
+        resolve: "minimax-coding-plan/MiniMax-M4",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+        preferred: true,
+      },
+      "minimax-flash": {
+        displayName: "MiniMax Flash",
+        resolve: "minimax-coding-plan/MiniMax-M3.1-Flash",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+      },
+    },
+  }),
   opencode: provider({
     displayName: "OpenCode Zen",
     envVars: ["OPENCODE_API_KEY"],
@@ -2267,8 +2315,9 @@ function checkLadders(): void {
  * re-add it only after V4.1-Pro ships AND is priced on a real run.
  * see wiki/oss-model-allowlist.md.
  */
-// MiniMax has no direct-vendor block (it ships only through the routers), so
-// it is listed under `openrouter/` where every other entry uses its vendor.
+// MiniMax Flash predates the direct `minimax` block, so it is listed under
+// `openrouter/` where every other entry uses its vendor. entries match on the
+// OpenRouter target, so `minimax/minimax-flash` is funded the same.
 //
 // CHANGING THIS LIST CHANGES PUBLIC COPY. four surfaces promise maintainers a
 // menu in prose, and a stale one is a promise we don't keep. two now read the

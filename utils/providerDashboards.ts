@@ -9,7 +9,8 @@
  * How each path is known (2026-09-14), because "checked" means three different
  * things here. Probed with a discriminating control — the path answers 200 and
  * a junk path on the same host 404s: `platform.claude.com`, `platform.kimi.ai`,
- * `www.kimi.com`, `dev.meta.ai`, `opencode.ai`, the AWS billing host.
+ * `www.kimi.com`, `dev.meta.ai`, `platform.minimax.io`, `opencode.ai`, the AWS
+ * billing host.
  * Taken from the provider's own docs, because the host answers a probe with a
  * Cloudflare challenge or a catch-all login redirect that no junk path can
  * distinguish: OpenAI, xAI, DeepSeek, `claude.ai`, `chatgpt.com`, Google,
@@ -106,6 +107,18 @@ export const PROVIDER_DASHBOARDS: Record<string, ProviderDashboard> = {
     billing: "https://dev.meta.ai/billing",
     usage: "https://dev.meta.ai/usage",
     keys: "https://dev.meta.ai/api-keys",
+  },
+  minimax: {
+    name: "MiniMax",
+    billing: "https://platform.minimax.io/console/recharge-records",
+    usage: "https://platform.minimax.io/console/usage",
+    keys: "https://platform.minimax.io/console/keys",
+  },
+  // the M Plan key is minted on the plan page, not the API keys page.
+  "minimax-coding-plan": {
+    name: "MiniMax M Plan",
+    billing: "https://platform.minimax.io/console/plan",
+    keys: "https://platform.minimax.io/console/plan",
   },
   opencode: {
     name: "OpenCode Zen",
