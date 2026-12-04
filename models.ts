@@ -1187,6 +1187,12 @@ export const bundledProviders = {
       },
       // MiniMax — parity with opencode/* and openrouter/*; the m2 slug pins the
       // line for DB stability while the resolve tracks the current m2.7.
+      "minimax-m4": {
+        displayName: "MiniMax M4",
+        resolve: "opencode-go/minimax-m4",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+        openRouterResolve: "openrouter/minimax/minimax-m4",
+      },
       "minimax-m3": {
         displayName: "MiniMax M3",
         resolve: "opencode-go/minimax-m3",
@@ -1527,6 +1533,12 @@ export const bundledProviders = {
         resolve: "openrouter/minimax/minimax-m2.7",
         openRouterResolve: "openrouter/minimax/minimax-m2.7",
         fallback: "openrouter/minimax-flash",
+      },
+      "minimax-m4": {
+        displayName: "MiniMax M4",
+        resolve: "openrouter/minimax/minimax-m4",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+        openRouterResolve: "openrouter/minimax/minimax-m4",
       },
       "minimax-m3": {
         displayName: "MiniMax M3",
