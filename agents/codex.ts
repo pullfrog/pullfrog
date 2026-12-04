@@ -47,7 +47,7 @@ import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import type { McpToolCallItem, ThreadEvent, ThreadItem } from "@openai/codex-sdk";
 import * as yes from "yes";
-import { pullfrogMcpName } from "../external.ts";
+import { codexSandboxMode, pullfrogMcpName } from "../external.ts";
 import { shellCallOutput } from "../mcp/shell.ts";
 import {
   getModelProvider,
@@ -532,7 +532,7 @@ function writeCodexConfig(params: {
   gatewayUrl: string | undefined;
 }): void {
   const shellEnabled = params.ctx.payload.shell === "enabled";
-  const sandboxMode = params.ctx.payload.push === "disabled" ? "read-only" : "workspace-write";
+  const sandboxMode = codexSandboxMode(params.ctx.payload);
   const repoDir = process.cwd();
 
   const config = [
@@ -1102,7 +1102,7 @@ export const codex = agent({
     // securityOverrideFlags.
     const securityFlags = securityOverrideFlags({
       ctx,
-      sandboxMode: ctx.payload.push === "disabled" ? "read-only" : "workspace-write",
+      sandboxMode: codexSandboxMode(ctx.payload),
       repoDir: process.cwd(),
       mcpServerUrl: ctx.mcpServerUrl,
       model: resolveCodexModel(ctx),

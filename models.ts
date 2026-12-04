@@ -293,9 +293,9 @@ export const bundledProviders = {
     models: {
       "gemini-pro": {
         displayName: "Gemini Pro",
-        resolve: "google/gemini-4-argon",
+        resolve: "google/gemini-4-carbon",
         effort: ["low", "medium", "high"],
-        openRouterResolve: "openrouter/google/gemini-4-argon",
+        openRouterResolve: "openrouter/google/gemini-4-carbon",
         preferred: true,
         // Inherit (subagents stay on Pro). Google has no in-between tier;
         // dropping to Flash for review work was a meaningful capability cliff
@@ -303,14 +303,12 @@ export const bundledProviders = {
         // the v4 e2e test). Pro is cost-effective enough to use for both
         // orchestrator and lenses.
       },
-      // an additional tier beside Argon, not its successor: Google keeps Argon as
-      // the default for most work and positions Carbon for the hardest tasks.
+      // Google deprecated Argon on 2026-12-01 and routes it to Carbon from 2026-12-15, so
+      // gemini-pro now resolves to Carbon and stored Carbon picks fold into it.
       "gemini-carbon": {
         displayName: "Gemini Carbon",
         resolve: "google/gemini-4-carbon",
-        effort: ["low", "medium", "high"],
-        openRouterResolve: "openrouter/google/gemini-4-carbon",
-        subagentModel: "gemini-pro",
+        fallback: "google/gemini-pro",
       },
       // gemini 4's fast tier at twice 3.8 flash's price, so a separate pick rather than
       // a gemini-flash bump that would silently double what flash users pay.
@@ -320,14 +318,13 @@ export const bundledProviders = {
         effort: ["low", "medium", "high", "xhigh"],
         openRouterResolve: "openrouter/google/gemini-4-hydrogen",
       },
-      // gemini 4's fast frontier coding tier, priced above argon ($3/$15 vs $2/$10), so a
-      // separate pick; review subagents drop to gemini-pro, as carbon's do.
+      // gemini 4's fast frontier coding tier, priced below pro ($3/$15 vs $4/$20), so a
+      // separate pick whose review subagents stay on neon.
       "gemini-neon": {
         displayName: "Gemini Neon",
         resolve: "google/gemini-4-neon",
         effort: ["low", "medium", "high", "xhigh"],
         openRouterResolve: "openrouter/google/gemini-4-neon",
-        subagentModel: "gemini-pro",
       },
       "gemini-flash": {
         displayName: "Gemini Flash",
@@ -722,18 +719,16 @@ export const bundledProviders = {
       },
       "gemini-pro": {
         displayName: "Gemini Pro",
-        resolve: "opencode/gemini-4-argon",
+        resolve: "opencode/gemini-4-carbon",
         effort: ["low", "medium", "high"],
-        openRouterResolve: "openrouter/google/gemini-4-argon",
+        openRouterResolve: "openrouter/google/gemini-4-carbon",
         // Inherit — see google/gemini-pro for rationale.
       },
       // see google/gemini-carbon.
       "gemini-carbon": {
         displayName: "Gemini Carbon",
         resolve: "opencode/gemini-4-carbon",
-        effort: ["low", "medium", "high"],
-        openRouterResolve: "openrouter/google/gemini-4-carbon",
-        subagentModel: "gemini-pro",
+        fallback: "opencode/gemini-pro",
       },
       // see google/gemini-hydrogen.
       "gemini-hydrogen": {
@@ -748,7 +743,6 @@ export const bundledProviders = {
         resolve: "opencode/gemini-4-neon",
         effort: ["low", "medium", "high", "xhigh"],
         openRouterResolve: "openrouter/google/gemini-4-neon",
-        subagentModel: "gemini-pro",
       },
       "gemini-flash": {
         displayName: "Gemini Flash",
@@ -1406,14 +1400,11 @@ export const bundledProviders = {
         // Inherit — see google/gemini-pro for rationale.
         pinned: true,
       },
-      // see google/gemini-carbon. pinned to the id: the `~google/gemini-pro-latest`
-      // pointer above tracks the default tier, not this one.
+      // see google/gemini-carbon.
       "gemini-carbon": {
         displayName: "Gemini Carbon",
         resolve: "openrouter/google/gemini-4-carbon",
-        effort: ["low", "medium", "high"],
-        openRouterResolve: "openrouter/google/gemini-4-carbon",
-        subagentModel: "gemini-pro",
+        fallback: "openrouter/gemini-pro",
       },
       // see google/gemini-hydrogen. pinned to the id: `~google/gemini-flash-latest`
       // below still serves 3.8 flash.
@@ -1423,13 +1414,12 @@ export const bundledProviders = {
         effort: ["low", "medium", "high", "xhigh"],
         openRouterResolve: "openrouter/google/gemini-4-hydrogen",
       },
-      // see google/gemini-neon. pinned to the id, as carbon is.
+      // see google/gemini-neon. pinned to the id.
       "gemini-neon": {
         displayName: "Gemini Neon",
         resolve: "openrouter/google/gemini-4-neon",
         effort: ["low", "medium", "high", "xhigh"],
         openRouterResolve: "openrouter/google/gemini-4-neon",
-        subagentModel: "gemini-pro",
       },
       "gemini-flash": {
         displayName: "Gemini Flash",
@@ -1595,14 +1585,13 @@ export const bundledProviders = {
       },
       "gemini-pro": {
         displayName: "Gemini Pro",
-        resolve: "vercel/google/gemini-4-argon",
+        resolve: "vercel/google/gemini-4-carbon",
         effort: ["low", "medium", "high"],
       },
       "gemini-carbon": {
         displayName: "Gemini Carbon",
         resolve: "vercel/google/gemini-4-carbon",
-        effort: ["low", "medium", "high"],
-        subagentModel: "gemini-pro",
+        fallback: "vercel/gemini-pro",
       },
       "gemini-hydrogen": {
         displayName: "Gemini Hydrogen",
@@ -1613,7 +1602,6 @@ export const bundledProviders = {
         displayName: "Gemini Neon",
         resolve: "vercel/google/gemini-4-neon",
         effort: ["low", "medium", "high", "xhigh"],
-        subagentModel: "gemini-pro",
       },
       "gemini-flash": {
         displayName: "Gemini Flash",
