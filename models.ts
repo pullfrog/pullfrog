@@ -788,7 +788,7 @@ export const bundledProviders = {
         displayName: "GLM",
         resolve: "opencode/glm-5.3",
         effort: ["low", "high", "max"],
-        openRouterResolve: "openrouter/z-ai/glm-5.3",
+        openRouterResolve: "openrouter/z-ai/glm-5.4",
       },
       grok: {
         displayName: "Grok",
@@ -1055,9 +1055,9 @@ export const bundledProviders = {
       // catalog offers to GLM at all.
       glm: {
         displayName: "GLM",
-        resolve: "opencode-go/glm-5.3",
+        resolve: "opencode-go/glm-5.4",
         effort: ["low", "high", "max"],
-        openRouterResolve: "openrouter/z-ai/glm-5.3",
+        openRouterResolve: "openrouter/z-ai/glm-5.4",
         preferred: true,
         subagentModel: "glm-flash",
       },
