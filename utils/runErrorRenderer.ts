@@ -21,7 +21,7 @@
  *      (`MODEL_ACCESS_MARKER`, `SECRETS_UNAVAILABLE_MARKER`,
  *      `ROUTER_UNFUNDED_MARKER`, `TRIAL_SPENT_MARKER`,
  *      `CREDENTIAL_REJECTED_MARKER`, `CREDENTIAL_POOL_REFUSED_MARKER`,
- *      `KEYLESS_UNUSABLE_MARKER`) passes
+ *      `KEYLESS_UNUSABLE_MARKER`, `PLUGINS_INACTIVE_MARKER`) passes
  *      through verbatim.
  *
  *   2. BYOK provider billing-exhausted (#835) — DeepSeek "Insufficient
@@ -85,6 +85,7 @@ import {
 import { BillingError, formatBillingErrorSummary } from "./billingErrors.ts";
 import { DISCORD_LINK, renderFailure } from "./failureBody.ts";
 import { MODEL_ACCESS_MARKER } from "./modelAccess.ts";
+import { PLUGINS_INACTIVE_MARKER } from "./openCodeModels.ts";
 import { PROVIDER_DASHBOARDS } from "./providerDashboards.ts";
 import {
   chatgptPlanRefusal,
@@ -643,6 +644,7 @@ function isPreRendered(message: string): boolean {
     CREDENTIAL_REJECTED_MARKER,
     CREDENTIAL_POOL_REFUSED_MARKER,
     KEYLESS_UNUSABLE_MARKER,
+    PLUGINS_INACTIVE_MARKER,
   ].some((marker) => message.includes(marker));
 }
 

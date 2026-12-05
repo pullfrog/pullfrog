@@ -35,6 +35,7 @@ import { pullfrogMcpName } from "../external.ts";
 import { AGENT_ACTIVITY_TIMEOUT_MS, markActivity } from "../utils/activity.ts";
 import { log } from "../utils/cli.ts";
 import { mirrorOpenCodeV2Credentials, openCodeV2Credentials } from "../utils/codexHome.ts";
+import { awaitPluginActivation } from "../utils/openCodeModels.ts";
 import { findProviderErrorMatch } from "../utils/providerErrors.ts";
 import {
   buildOpencode2GateSource,
@@ -123,8 +124,6 @@ const STREAM_SETTLE_MS = 10_000;
 
 /** about 45s (120 jittered polls) for the local MCP server to connect. */
 const MCP_CONNECT_SCHEDULE = yes.schedule(() => 500, 120);
-/** about a minute: each refused attempt has already waited the server's 5s for plugins. */
-const PLUGIN_ACTIVATION_SCHEDULE = yes.schedule(() => 250, 12);
 const MCP_REGISTRY_SETTLE_MS = 300;
 /** V2 publishes nothing when a refresh rotates a subscription, and a run can die without closing. */
 const CREDENTIAL_MIRROR_INTERVAL_MS = 5_000;
@@ -228,14 +227,11 @@ async function open(launch: OpencodeLaunch): Promise<OpencodeSession> {
  * for 5s at most before refusing, and a runner busy installing the repo's dependencies takes longer.
  */
 async function requireGate(client: OpenCodeClient, location: { directory: string }) {
-  await yes.query({
+  await awaitPluginActivation({
     name: "opencode plugin activation",
     run: () => client.agent.list({ location }),
-    retry: (error, attempt) =>
-      isServiceUnavailableError(error) && error.service === "plugin"
-        ? yes.backoff(PLUGIN_ACTIVATION_SCHEDULE, attempt)
-        : -1,
-  })();
+    isRefusal: (error) => isServiceUnavailableError(error) && error.service === "plugin",
+  });
   const plugins = await client.plugin.list({ location });
   // a plugin that failed to load is listed by its file, without an id.
   const gate = plugins.data.find(

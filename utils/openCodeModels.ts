@@ -31,6 +31,7 @@ import * as yes from "yes";
 import { opencodeGeneration } from "../agents/opencodeGeneration.ts";
 import { log } from "./cli.ts";
 import { getSubscriptionDataHome, openCodeV2Credentials } from "./codexHome.ts";
+import { renderFailure } from "./failureBody.ts";
 
 let baseline: Set<string> | undefined;
 let authorized: Set<string> | undefined;
@@ -156,18 +157,58 @@ export function getModelsCatalogFailure(): string | undefined {
   return catalogFailure;
 }
 
+/** a busy self-hosted runner has taken over a minute to activate opencode's plugins (#1803). */
+const PLUGIN_ACTIVATION_MS = 120_000;
+
+export const PLUGINS_INACTIVE_MARKER = "OpenCode's plugins did not finish activating";
+
+/**
+ * Runs `params.run` until V2 stops refusing it for plugins still activating, for up to
+ * `PLUGIN_ACTIVATION_MS`. The server waits 5s for activation before each refusal, so the
+ * deadline is wall-clock rather than a count: a capture's attempts are whole new processes.
+ */
+export function awaitPluginActivation<T>(params: {
+  name: string;
+  run: () => Promise<T>;
+  isRefusal: (error: unknown) => boolean;
+}): Promise<T> {
+  const deadline = Date.now() + PLUGIN_ACTIVATION_MS;
+  return yes.query({
+    name: params.name,
+    run: params.run,
+    retry: (error) => (params.isRefusal(error) && Date.now() < deadline ? 1000 : -1),
+    on: {
+      retry: (event) => {
+        if (event.attempt === 1)
+          log.info(`» ${params.name}: waiting for opencode's plugins to activate`);
+      },
+      failure: (event) => {
+        if (!params.isRefusal(event.error)) return;
+        throw new Error(
+          renderFailure({
+            headline: `${PLUGINS_INACTIVE_MARKER} within ${PLUGIN_ACTIVATION_MS / 60_000} minutes on this runner.`,
+            detail:
+              "That is usually a slow or busy self-hosted runner, and a re-run usually gets through.",
+          })
+        );
+      },
+    },
+  })();
+}
+
 class PluginsActivating extends Error {}
 
-/** each attempt is a whole new process that waits its own 5s, so far shorter than `requireGate`'s poll. */
-const MODELS_ACTIVATION_SCHEDULE = [1000, 3000];
-
 async function readModels(params: { cliPath: string; tmpdir: string }): Promise<Set<string>> {
+  // a runner that ran out the deadline in the baseline capture will not activate in the next one.
+  if (failure?.includes(PLUGINS_INACTIVE_MARKER)) return new Set();
   const env = { ...process.env, ...openCodeHomeEnv(params.tmpdir) };
   syncOpenCodeCredentials({ cliPath: params.cliPath, env, capture: true });
   // without --standalone, V2 starts a detached `serve --service` daemon that outlives the command.
   const args = opencodeGeneration() === 2 ? ["models", "--standalone"] : ["models"];
   const stdout = await yes.try(
-    yes.query({
+    awaitPluginActivation({
+      name: "opencode models",
+      isRefusal: (error) => error instanceof PluginsActivating,
       run: async () => {
         // spawnSync, not execFileSync: we want opencode's stderr as a value rather
         // than a throw, and `stdio` keeps it out of the job log (execFileSync leaks
@@ -193,10 +234,7 @@ async function readModels(params: { cliPath: string; tmpdir: string }): Promise<
           ? new PluginsActivating(reason)
           : new Error(reason);
       },
-      name: "opencode models",
-      retry: (error, attempt) =>
-        error instanceof PluginsActivating ? yes.backoff(MODELS_ACTIVATION_SCHEDULE, attempt) : -1,
-    })()
+    })
   );
   if (stdout instanceof Error) {
     failure = stdout.message;
