@@ -82,6 +82,7 @@ import { applyOverrides } from "./utils/overrides.ts";
 import {
   type ProvisionablePackageManager,
   packageManagerBinDir,
+  provisionNpm,
   provisionPackageManager,
   resolvePackageManagerSpec,
 } from "./utils/packageManager.ts";
@@ -268,6 +269,7 @@ export async function main(): Promise<MainResult> {
   // below have persisted the PR summary and learnings they read from here.
   using tempDir = createTempDirectory();
   const tmpdir = tempDir.path;
+  provisionNpm(tmpdir);
 
   // probed here, before the agent can touch what either sandbox reads. with neither, the MCP git tool
   // runs unconfined as this process: a hook or config it plants reads this process's environment and

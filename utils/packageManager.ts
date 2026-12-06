@@ -1,9 +1,9 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isValid, satisfies } from "verkit";
 import { log } from "./cli.ts";
-import { resolveNpm } from "./install.ts";
+import { linkNpm, resolveNpm } from "./install.ts";
 import { prependSandboxedPath, runSandboxedCommand } from "./sandbox.ts";
 import { filterEnvForUntrustedCode } from "./secrets.ts";
 
@@ -180,6 +180,19 @@ async function currentVersion(name: SupportedPackageManager): Promise<string | n
  * tmpdir so it's cleaned up with everything else. */
 export function packageManagerBinDir(tmpdir: string): string {
   return join(tmpdir, "pm-bin");
+}
+
+/**
+ * the bootstrap puts node's own directory first on PATH, and a self-hosted runner's `npm` there can
+ * be broken (`linkNpm`), so a working one goes ahead of it for every command after this.
+ */
+export function provisionNpm(tmpdir: string): void {
+  // a link named `npm` is no command on Windows, where `resolveNpm` serves every install
+  if (process.platform === "win32") return;
+  const binDir = packageManagerBinDir(tmpdir);
+  mkdirSync(binDir, { recursive: true });
+  linkNpm(binDir);
+  prependSandboxedPath(binDir);
 }
 
 export interface EnsurePackageManagerParams {

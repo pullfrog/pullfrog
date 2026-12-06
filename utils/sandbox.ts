@@ -3,15 +3,7 @@
 // (action/utils/shell.ts `$`). changes here should be reflected in
 // wiki/security.md, docs/content/docs/security.mdx and self-hosted-runners.mdx.
 import { type SpawnSyncReturns, spawnSync } from "node:child_process";
-import {
-  copyFileSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readlinkSync,
-  statSync,
-  symlinkSync,
-} from "node:fs";
+import { copyFileSync, lstatSync, mkdirSync, readlinkSync, statSync } from "node:fs";
 import { devNull, userInfo } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import {
@@ -19,6 +11,7 @@ import {
   HOOK_ASSET_TMPDIR_RELPATHS,
   OPENCODE_BIN_DIR_RELPATH,
 } from "../agents/nativeFsDenies.ts";
+import { linkNpm } from "./install.ts";
 import { log } from "./log.ts";
 import { spawn } from "./subprocess.ts";
 
@@ -129,10 +122,7 @@ export function narrowProcessPath(tempDir: string): void {
   mkdirSync(bin, { recursive: true });
   mkdirSync(join(tempDir, OPENCODE_BIN_DIR_RELPATH), { recursive: true });
   copyFileSync(process.execPath, join(bin, "node"));
-  const nodeDir = dirname(process.execPath);
-  for (const name of ["npm", "npx"]) {
-    if (existsSync(join(nodeDir, name))) symlinkSync(join(nodeDir, name), join(bin, name));
-  }
+  linkNpm(bin);
   fullPath ??= process.env.PATH;
   narrowedPath = [bin, ...getRootControlledDirs()].join(delimiter);
   process.env.PATH = narrowedPath;

@@ -1,8 +1,16 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, createWriteStream, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
+import {
+  chmodSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as yes from "yes";
@@ -64,19 +72,41 @@ export const NPM_BOUNDED_CONFIG = {
 };
 
 /**
- * The npm that launched this CLI through `npx`, run under our own node. A bare
- * `npm` resolves the runner's `externals/node24/bin/npm` first (the bootstrap
- * prepends that dir), and self-hosted pools ship it as a shim over a missing
- * `lib/cli.js` — the same partial tree #1084 hit for `npx`. `normalizeEnv` has
- * uppercased npx's `npm_execpath` by the time any install runs. Every npm the CLI
- * spawns goes through this, not only the harness install (#1490).
+ * The directory of a working `npm-cli.js` and `npx-cli.js`: the npm whose `npx` launched this CLI,
+ * which the bootstrap checked runs, else the one beside our node. Self-hosted pools can ship the
+ * runner's `externals/node24/bin/npm` and `npx` as copies rather than links, whose
+ * `require("../lib/cli.js")` then resolves against `bin/` and fails (#1084, #1490, #1806), and the
+ * bootstrap puts that directory first on PATH. `normalizeEnv` has uppercased npx's `npm_execpath`.
  */
+function npmCliDir(): string | undefined {
+  const dirs = [join(dirname(process.execPath), "../lib/node_modules/npm/bin")];
+  if (process.env.NPM_EXECPATH) dirs.unshift(dirname(process.env.NPM_EXECPATH));
+  return dirs.find((dir) => existsSync(join(dir, "npm-cli.js")));
+}
+
+/** `npmCliDir`'s npm run under our own node, which needs no PATH lookup and so works on Windows too. */
 export function resolveNpm() {
-  const npmCli = process.env.NPM_EXECPATH;
-  if (npmCli?.endsWith("npm-cli.js")) {
-    return { command: process.execPath, args: [npmCli], env: NPM_BOUNDED_CONFIG };
+  const cliDir = npmCliDir();
+  if (cliDir) {
+    return {
+      command: process.execPath,
+      args: [join(cliDir, "npm-cli.js")],
+      env: NPM_BOUNDED_CONFIG,
+    };
   }
   return { command: "npm", args: [], env: NPM_BOUNDED_CONFIG };
+}
+
+/**
+ * `npm` and `npx` in `dir`, linked to `npmCliDir`'s scripts, which node loads from their real path so
+ * their `require`s resolve; to the ones beside our node when there are none.
+ */
+export function linkNpm(dir: string): void {
+  const cliDir = npmCliDir();
+  for (const name of ["npm", "npx"]) {
+    const target = cliDir ? join(cliDir, `${name}-cli.js`) : join(dirname(process.execPath), name);
+    if (existsSync(target)) symlinkSync(target, join(dir, name));
+  }
 }
 
 /**
