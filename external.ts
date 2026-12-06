@@ -41,7 +41,8 @@ export function codexSandboxMode(payload: { push: PushPermission }) {
  * how the agent edits a file Pullfrog seeded in the run tmpdir (the PR summary, the learnings
  * files), read as "edit it in place <this>"; null when it has no way to. codex's native writes fail
  * on most Linux runners and in a read-only sandbox, and GPT-6.2 Astra refused to write through the
- * MCP shell there however the prompt explained it (#1791), so codex gets a tool for it.
+ * MCP shell there however the prompt explained it (#1791), so codex gets a tool for it. Told only
+ * the tool's name, Luna still answered that the read-only sandbox stopped it, without calling it.
  */
 export function runFileEditPath(ctx: {
   agentId: AgentId;
@@ -49,7 +50,7 @@ export function runFileEditPath(ctx: {
 }): string | null {
   if (ctx.agentId !== "codex") return "with your native file tools";
   if (ctx.payload.shell === "disabled") return null;
-  return `with \`${formatMcpToolRef(ctx.agentId, "edit_notes_file")}\``;
+  return `with \`${formatMcpToolRef(ctx.agentId, "edit_notes_file")}\` (it runs outside your sandbox, so it works when the sandbox is read-only)`;
 }
 
 /**
