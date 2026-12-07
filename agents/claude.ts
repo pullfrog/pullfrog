@@ -162,8 +162,14 @@ function writeMcpConfig(ctx: AgentRunContext): string {
     JSON.stringify({
       mcpServers: {
         // 660s per call, as opencode and codex get. without it an http server's tool is aborted after
-        // 300s with no progress notification, which ours never send (#1685)
-        [pullfrogMcpName]: { type: "http", url: ctx.mcpServerUrl, timeout: 660_000 },
+        // 300s with no progress notification, which ours never send (#1685). `alwaysLoad` exempts
+        // these tools from tool search, which the model skipped, calling them without their schemas
+        [pullfrogMcpName]: {
+          type: "http",
+          url: ctx.mcpServerUrl,
+          timeout: 660_000,
+          alwaysLoad: true,
+        },
       },
     })
   );
@@ -1390,9 +1396,6 @@ export const claude = agent({
     // progress comment's task list (TaskCreate/TaskUpdate would need a second parser).
     env.CLAUDE_CODE_ENABLE_TODO_TOOLS = "1";
     env.CLAUDE_CODE_ENABLE_TASKS = "0";
-    // unset, first-party routes defer every MCP tool behind ToolSearch, a turn spent before the
-    // first Pullfrog call. `false` loads them up front, as gateway routes already do.
-    env.ENABLE_TOOL_SEARCH ||= "false";
     // `-p` stops background subagents 10 minutes after the orchestrator's last turn and exits with no
     // turn to use their results (#1757). the gate server's lens budget ends them first.
     env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS ||= String(
