@@ -17,12 +17,11 @@ import { GENERATED } from "../utils/generatedFiles.ts";
 import {
   $git,
   $gitFetchWithDeepen,
-  DEEPEN_RETRY_DEPTH,
   prefetchPromisedObjects,
   WORKING_TREE_GIT_ENV,
 } from "../utils/gitAuth.ts";
 import { executeLifecycleHook } from "../utils/lifecycle.ts";
-import { computeIncrementalDiff } from "../utils/rangeDiff.ts";
+import { computeIncrementalDiff, type IncrementalDiffResult } from "../utils/rangeDiff.ts";
 import { $ } from "../utils/shell.ts";
 import { rejectIfLeadingDash } from "./git.ts";
 import { commentableLinesForFile } from "./review.ts";
@@ -213,39 +212,119 @@ export type PrData = {
   maintainerCanModify: boolean;
 };
 
-type FetchBeforeShaParams = {
-  sha: string;
-  gitToken: string;
-  refreshGitToken?: ((stale: string) => Promise<string>) | undefined;
-  /** commits of history to bring with it on a shallow clone */
-  depth: number | undefined;
+/**
+ * the base a version was built on, from the compare API, so it needs no local history. after the
+ * base branch is force-pushed (a restacked stacked PR) a version still on the old branch has its
+ * merge base with the branch fall back to the fork point, dragging the whole old base branch into
+ * the delta, so the tip leaving the fewest commits under `sha` wins. a former tip GitHub cannot
+ * compare drops out.
+ */
+async function getVersionBase(
+  ctx: ToolContext,
+  params: { sha: string; baseRef: string; formerBaseTips: string[] }
+): Promise<string> {
+  const compare = async (tip: string) => {
+    const comparison = await ctx.octokit.rest.repos.compareCommits({
+      owner: ctx.repo.owner,
+      repo: ctx.repo.name,
+      base: tip,
+      head: params.sha,
+    });
+    return { tip, base: comparison.data.merge_base_commit.sha, commits: comparison.data.ahead_by };
+  };
+  let best = await compare(params.baseRef);
+  const former = await Promise.all(
+    params.formerBaseTips.map((tip) =>
+      compare(tip).catch((error) => {
+        const message = error instanceof Error ? error.message : String(error);
+        log.warning(
+          `» incremental diff: former base tip ${tip.slice(0, 7)} not compared: ${message}`
+        );
+        return undefined;
+      })
+    )
+  );
+  for (const candidate of former) {
+    if (candidate && candidate.commits < best.commits) best = candidate;
+  }
+  if (best.tip !== params.baseRef) {
+    log.info(`» incremental diff: ${params.sha.slice(0, 7)} sits on former base tip ${best.tip}`);
+  }
+  return best.base;
+}
+
+/**
+ * lands the commits the range-diff reads by bare SHA, which GitHub serves for any commit in the repo
+ * network, forks included. on a shallow clone each comes alone: it was missing, so one deep cuts
+ * nothing the clone holds, where a deeper fetch's boundary could. it used to go through a temp branch,
+ * whose `createRef` the run token is refused whenever the old head's workflow files differ (#1534).
+ */
+async function fetchMissingCommits(
+  ctx: ToolContext,
+  params: { shas: string[]; signal: AbortSignal }
+): Promise<void> {
+  const missing = [...new Set(params.shas)].filter((sha) => !hasLocalCommit(sha));
+  if (missing.length === 0) return;
+  const isShallow =
+    $("git", ["rev-parse", "--is-shallow-repository"], { log: false }).trim() === "true";
+  await $gitFetchWithDeepen(
+    ["--no-tags", ...(isShallow ? ["--depth=1"] : []), "origin", ...missing],
+    { token: ctx.gitToken, refreshGitToken: ctx.refreshGitToken, signal: params.signal },
+    `previous revision ${missing.map((sha) => sha.slice(0, 7)).join(" ")}`
+  );
+}
+
+type IncrementalDiffParams = {
+  pr: PrData;
+  beforeSha: string;
+  headSha: string;
   signal: AbortSignal;
 };
 
 /**
- * land `before_sha` locally by bare SHA, which GitHub serves for any commit in the repo
- * network, forks included. returns why it could not, or undefined once it is present. it
- * used to go through a temp branch, whose `createRef` the run token is refused whenever
- * the old head's workflow files differ, so the incremental diff silently never computed (#1534).
+ * each version's merge base, from the compare API, landed locally with the previous revision. neither
+ * needs connected history: reaching them through a `--deepen` that took `before_sha` as a root cost a
+ * monorepo's re-reviews 1-3 min each (#1813), and `--depth=1` lost 174 of 744 deltas while the bases
+ * were computed locally (#1139).
  */
-async function fetchBeforeSha(params: FetchBeforeShaParams): Promise<string | undefined> {
-  if (hasLocalCommit(params.sha)) return undefined;
-  const short = params.sha.slice(0, 7);
-  try {
-    // `--deepen` extends only the roots the server reaches from its refs, which a force-pushed
-    // old head is not, so this fetch alone must reach the merge base: `--depth=1` lost 174 of 744
-    // incremental diffs (#1139), and a flat 1000 cost a monorepo's re-review 2-4 min (#1795)
-    await $gitFetchWithDeepen(
-      ["--no-tags", ...(params.depth ? [`--depth=${params.depth}`] : []), "origin", params.sha],
-      { token: params.gitToken, refreshGitToken: params.refreshGitToken, signal: params.signal },
-      `before_sha ${short}`
-    );
-    return undefined;
-  } catch (e) {
-    const reason = `before_sha \`${short}\` could not be fetched: ${e instanceof Error ? e.message : String(e)}`;
+async function fetchVersionBases(ctx: ToolContext, params: IncrementalDiffParams) {
+  const formerBaseTips = await getFormerBaseTips(ctx, params.pr.number);
+  const [oldBase, newBase] = await Promise.all(
+    [params.beforeSha, params.headSha].map((sha) =>
+      getVersionBase(ctx, { sha, baseRef: params.pr.baseRef, formerBaseTips })
+    )
+  );
+  await fetchMissingCommits(ctx, {
+    shas: [params.beforeSha, oldBase, newBase],
+    signal: params.signal,
+  });
+  return { oldBase, newBase };
+}
+
+/** the delta since the previous revision, each version squashed onto its own merge base. */
+async function getIncrementalDiff(
+  ctx: ToolContext,
+  params: IncrementalDiffParams
+): Promise<IncrementalDiffResult> {
+  const bases = await yes.try(fetchVersionBases(ctx, params));
+  if (bases instanceof Error) {
+    const reason = `the previous revision \`${params.beforeSha.slice(0, 7)}\` could not be fetched: ${bases.message}`;
     log.warning(`» ${reason}`);
-    return reason;
+    return { status: "unavailable", reason };
   }
+  return computeIncrementalDiff({
+    beforeSha: params.beforeSha,
+    headSha: params.headSha,
+    oldBase: bases.oldBase,
+    newBase: bases.newBase,
+    prefetch: (revs) =>
+      prefetchPromisedObjects({
+        revs,
+        token: ctx.gitToken,
+        refreshGitToken: ctx.refreshGitToken,
+        signal: params.signal,
+      }),
+  });
 }
 
 /**
@@ -264,7 +343,6 @@ function hasLocalCommit(sha: string | undefined): boolean {
 }
 
 type CheckoutPrBranchParams = GitContext & {
-  beforeSha?: string | undefined;
   /** aborts the in-flight fetch (SIGTERM, so git removes its own locks) when the tool deadline fires */
   signal: AbortSignal;
 };
@@ -390,8 +468,8 @@ async function fetchPrHeadBySha(
 export async function checkoutPrBranch(
   pr: PrData,
   params: CheckoutPrBranchParams
-): Promise<{ hookWarning?: string | undefined; beforeShaUnavailable?: string | undefined }> {
-  const { octokit, owner, name, gitToken, refreshGitToken, toolState, beforeSha, signal } = params;
+): Promise<{ hookWarning?: string | undefined }> {
+  const { octokit, owner, name, gitToken, refreshGitToken, toolState, signal } = params;
 
   // SECURITY: PR ref names come from GitHub and are attacker-controlled on
   // forks (the PR author picks headRef freely, and baseRef could be a
@@ -523,26 +601,6 @@ export async function checkoutPrBranch(
     repoState.checkoutSha = pr.headSha;
   }
 
-  // on a shallow clone `before_sha`'s compare sizes the deepen below, and on a clone of one commit
-  // its own fetch too; a deeper clone keeps the flat bound, since a sized depth cuts its history
-  const comparingBeforeSha =
-    isShallow && beforeSha
-      ? octokit.rest.repos.compareCommits({ owner, repo: name, base: pr.baseRef, head: beforeSha })
-      : undefined;
-  const beforeShaUnavailable = beforeSha
-    ? await fetchBeforeSha({
-        sha: beforeSha,
-        gitToken,
-        refreshGitToken,
-        depth: await comparingBeforeSha?.then(
-          (comparison) => (tipOnly.length ? comparison.data.ahead_by + 10 : DEEPEN_RETRY_DEPTH),
-          () => DEEPEN_RETRY_DEPTH
-        ),
-        signal,
-      })
-    : undefined;
-  const reachableBeforeSha = beforeSha && !beforeShaUnavailable ? beforeSha : undefined;
-
   // compute deepen depth for shallow clones. actions/checkout uses depth=1
   // by default, which breaks rebase/log because git can't find the merge base.
   // use the GitHub compare API to fetch exactly enough history.
@@ -552,30 +610,17 @@ export async function checkoutPrBranch(
     try {
       // ahead_by = PR commits past merge base, behind_by = base commits past merge base.
       // one --deepen applies one depth to every shallow root it is given, so we need
-      // the max across both the PR head and before_sha to ensure all
-      // three points (base, head, before_sha) reach the merge base in a single deepen call.
-      const [prComparison, beforeShaComparison] = await Promise.all([
-        octokit.rest.repos.compareCommits({
-          owner,
-          repo: name,
-          base: pr.baseRef,
-          head: pr.headSha,
-        }),
-        reachableBeforeSha ? comparingBeforeSha : undefined,
-      ]);
-      deepenDepth =
-        Math.max(
-          prComparison.data.ahead_by,
-          prComparison.data.behind_by,
-          beforeShaComparison?.data.ahead_by ?? 0,
-          beforeShaComparison?.data.behind_by ?? 0
-        ) + 10;
+      // the max across both to ensure base and head reach the merge base in a single deepen call.
+      // `before_sha` is no root: the incremental diff takes its merge base from the API (#1813).
+      const prComparison = await octokit.rest.repos.compareCommits({
+        owner,
+        repo: name,
+        base: pr.baseRef,
+        head: pr.headSha,
+      });
+      deepenDepth = Math.max(prComparison.data.ahead_by, prComparison.data.behind_by) + 10;
       log.debug(
-        `» PR: ${prComparison.data.ahead_by} ahead / ${prComparison.data.behind_by} behind` +
-          (beforeShaComparison
-            ? `, before_sha: ${beforeShaComparison.data.ahead_by} ahead / ${beforeShaComparison.data.behind_by} behind`
-            : "") +
-          `, deepen by ${deepenDepth}`
+        `» PR: ${prComparison.data.ahead_by} ahead / ${prComparison.data.behind_by} behind, deepen by ${deepenDepth}`
       );
     } catch {
       deepenDepth = 1000;
@@ -589,14 +634,7 @@ export async function checkoutPrBranch(
       // no destinations, since pr-N is checked out; the deepen only extends shallow history.
       await $git(
         "fetch",
-        [
-          `--deepen=${deepenDepth}`,
-          "--no-tags",
-          "origin",
-          `refs/heads/${pr.baseRef}`,
-          pr.headSha,
-          ...(reachableBeforeSha ? [reachableBeforeSha] : []),
-        ],
+        [`--deepen=${deepenDepth}`, "--no-tags", "origin", `refs/heads/${pr.baseRef}`, pr.headSha],
         { token: gitToken, signal }
       );
     }
@@ -661,8 +699,7 @@ export async function checkoutPrBranch(
     localBranch,
   };
 
-  // the hook ignores the signal, so never start it past the deadline (an abort swallowed by
-  // `fetchBeforeSha` reaches here with no `$git` call left to surface it)
+  // the hook ignores the signal, so never start it past the deadline
   signal.throwIfAborted();
   // execute post-checkout lifecycle hook. soft-fail: surface the warning
   // to the agent via the tool response instead of throwing, so a flaky or
@@ -673,7 +710,7 @@ export async function checkoutPrBranch(
     shell: params.shell,
     normalizeWorkingTreeAfter: true,
   });
-  return { hookWarning: postCheckoutHook.warning, beforeShaUnavailable };
+  return { hookWarning: postCheckoutHook.warning };
 }
 
 /**
@@ -755,7 +792,7 @@ const FORMER_BASE_TIPS_QUERY = `
   query ($owner: String!, $repo: String!, $number: Int!) {
     repository(owner: $owner, name: $repo) {
       pullRequest(number: $number) {
-        timelineItems(itemTypes: [BASE_REF_FORCE_PUSHED_EVENT], last: 100) {
+        timelineItems(itemTypes: [BASE_REF_FORCE_PUSHED_EVENT], last: 10) {
           nodes { ... on BaseRefForcePushedEvent { beforeCommit { oid } } }
         }
       }
@@ -771,7 +808,10 @@ type FormerBaseTipsResponse = {
   };
 };
 
-/** tips the PR's base branch was force-pushed away from. best-effort: none when the lookup fails. */
+/**
+ * the newest tips the PR's base branch was force-pushed away from, ten since each costs two compare
+ * calls run at once. best-effort: none when the lookup fails.
+ */
 async function getFormerBaseTips(ctx: ToolContext, pullNumber: number): Promise<string[]> {
   try {
     const response = await ctx.octokit.graphql<FormerBaseTipsResponse>(FORMER_BASE_TIPS_QUERY, {
@@ -828,7 +868,6 @@ export function CheckoutPrTool(ctx: ToolContext) {
       postCheckoutScript: ctx.postCheckoutScript,
       botLogin: ctx.botLogin,
       botUserId: ctx.botUserId,
-      beforeSha: primary.beforeSha,
       signal,
     });
 
@@ -849,23 +888,13 @@ export function CheckoutPrTool(ctx: ToolContext) {
     let incrementalEmpty = false;
     let incrementalUnavailable = false;
     let incrementalUnavailableReason: string | undefined;
-    if (checkoutResult.beforeShaUnavailable) {
-      incrementalUnavailable = true;
-      incrementalUnavailableReason = checkoutResult.beforeShaUnavailable;
-    } else if (primary.beforeSha) {
+    if (primary.beforeSha) {
       const beforeShort = primary.beforeSha.slice(0, 7);
-      const incremental = await computeIncrementalDiff({
-        baseBranch: pr.baseRef,
+      const incremental = await getIncrementalDiff(ctx, {
+        pr,
         beforeSha: primary.beforeSha,
         headSha: checkoutSha,
-        formerBaseTips: await getFormerBaseTips(ctx, pull_number),
-        prefetch: (revs) =>
-          prefetchPromisedObjects({
-            revs,
-            token: ctx.gitToken,
-            refreshGitToken: ctx.refreshGitToken,
-            signal,
-          }),
+        signal,
       });
       if (incremental.status === "ok") {
         incrementalDiffPath = join(

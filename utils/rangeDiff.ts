@@ -2,11 +2,11 @@ import { log } from "./cli.ts";
 import { $ } from "./shell.ts";
 
 type ComputeIncrementalDiffParams = {
-  baseBranch: string;
   beforeSha: string;
   headSha: string;
-  /** tips the base branch was force-pushed away from, which either version may still be built on */
-  formerBaseTips: string[];
+  /** the merge base each version was built on, which needs no history between them and its tip */
+  oldBase: string;
+  newBase: string;
   /** on a partial clone, fetches the blobs `merge-tree` and `range-diff` would lazily miss (#1632) */
   prefetch: (revs: string[]) => Promise<void>;
 };
@@ -45,8 +45,8 @@ export type IncrementalDiffResult =
   | { status: "ok"; diff: string }
   /** range-diff ran and the two versions are identical */
   | { status: "empty" }
-  /** range-diff could not run — most often `beforeSha` has no ancestry to
-   *  merge-base against on a shallow clone. distinct from "empty" on purpose:
+  /** range-diff could not run, or the previous version could not be fetched.
+   *  distinct from "empty" on purpose:
    *  they were the same `null` before, so `checkout_pr` could not tell the
    *  agent whether there was nothing to see or whether we had simply failed.
    *  see #1139. */
@@ -56,12 +56,11 @@ export async function computeIncrementalDiff(
   params: ComputeIncrementalDiffParams
 ): Promise<IncrementalDiffResult> {
   try {
-    const tips = [`origin/${params.baseBranch}`, ...params.formerBaseTips];
-    const oldBase = versionBase({ sha: params.beforeSha, tips });
-    const newBase = versionBase({ sha: params.headSha, tips });
-    await params.prefetch([oldBase, newBase, params.beforeSha]);
+    await params.prefetch([params.oldBase, params.newBase, params.beforeSha]);
     const replayed =
-      oldBase === newBase ? null : replay({ sha: params.beforeSha, from: oldBase, onto: newBase });
+      params.oldBase === params.newBase
+        ? null
+        : replay({ sha: params.beforeSha, from: params.oldBase, onto: params.newBase });
     // $1/$2=the old version's base and tree (newBase and the replayed tree once replayed),
     // $3=newBase, $4=headSha. one commit per side, so a creation factor this high always pairs
     // them; the default 60 calls a reworked delta a rewrite and prints no patch
@@ -73,9 +72,9 @@ export async function computeIncrementalDiff(
           '"$1..$(git commit-tree "$2^{tree}" -p "$1" -m x)" ' +
           '"$3..$(git commit-tree "$4^{tree}" -p "$3" -m x)"',
         "--",
-        replayed ? newBase : oldBase,
+        replayed ? params.newBase : params.oldBase,
         replayed ?? params.beforeSha,
-        newBase,
+        params.newBase,
         params.headSha,
       ],
       { log: false }
@@ -95,31 +94,6 @@ export async function computeIncrementalDiff(
 
 function git(args: string[]): string {
   return $("git", args, { log: false }).trim();
-}
-
-/**
- * the base a version was built on. after the base branch is force-pushed (a restacked stacked PR)
- * a version still on the old branch has its merge base with `origin/<base>` fall back to the fork
- * point, dragging the whole old base branch into the delta, so the candidate leaving the fewest
- * commits under `sha` wins. a former tip that was never fetched has no merge base and drops out.
- */
-function versionBase(params: { sha: string; tips: string[] }): string {
-  let best: { tip: string; sha: string; commits: number } | undefined;
-  for (const tip of params.tips) {
-    let sha: string;
-    try {
-      sha = git(["merge-base", params.sha, tip]);
-    } catch {
-      continue;
-    }
-    const commits = Number(git(["rev-list", "--count", `${sha}..${params.sha}`]));
-    if (!best || commits < best.commits) best = { tip, sha, commits };
-  }
-  if (!best) throw new Error(`no merge base between ${params.sha} and the base branch`);
-  if (best.tip !== params.tips[0]) {
-    log.info(`» incremental diff: ${params.sha.slice(0, 7)} sits on former base tip ${best.tip}`);
-  }
-  return best.sha;
 }
 
 /**
