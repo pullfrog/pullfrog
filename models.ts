@@ -1224,6 +1224,9 @@ export const bundledProviders = {
         resolve: "opencode-go/hy3",
         effort: ["none", "low", "high"],
         openRouterResolve: "openrouter/tencent/hy3",
+        // models.dev deprecated Go's hy3 on 2026-12-07; stored picks land on Hy4,
+        // the family's successor, as kimi-k2 picks land on K3.
+        fallback: "opencode-go/hy4",
       },
       // a sibling, not a bump of `hy3`: Hy4 (GA 2026-11-04) costs 4-6x as much on
       // Go (0.834/2.501), so moving `hy3` would reprice every repo pinned to it.
