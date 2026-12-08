@@ -7,7 +7,7 @@ import {
   stripExistingFooter,
   VERDICT_REFUSED_MARKER,
 } from "../utils/buildPullfrogFooter.ts";
-import { postChatActivity } from "../utils/chatSession.ts";
+import { postChatActivity, reportsToChat } from "../utils/chatSession.ts";
 import { log } from "../utils/cli.ts";
 import { fixDoubleEscapedString } from "../utils/fixDoubleEscapedString.ts";
 import { isPullfrog } from "../utils/isPullfrog.ts";
@@ -266,6 +266,11 @@ export async function reportProgress(
     return { body, action: "skipped" };
   }
 
+  // a chat run answers in its chat; on GitHub this would repeat it on the first issue the run read
+  if (reportsToChat(ctx)) {
+    return { body, action: "skipped" };
+  }
+
   // progress comments opted out: drop the auto-rendered task-list writes, which are
   // the whole cost (one `issue_comment.edited` webhook each for anything watching
   // the PR). a deliberate report_progress still lands — it carries the run's actual
@@ -506,7 +511,8 @@ export function ReportProgressTool(ctx: ToolContext) {
         const collapsible = ctx.toolState.todoTracker.renderCollapsible({
           completeInProgress: true,
         });
-        if (collapsible) {
+        // a chat draws the plan as its own checklist, and none of them renders <details>
+        if (collapsible && !reportsToChat(ctx)) {
           body = `${body}\n\n${collapsible}`;
         }
       }
