@@ -8,11 +8,18 @@ import { log } from "./cli.ts";
 import type { ResolvedPayload } from "./payload.ts";
 import { resolveRunEffort } from "./runEffort.ts";
 import { TIMEOUT_DISABLED } from "./time.ts";
+import type { JobLimit } from "./workflow.ts";
 
 function resolveTimeoutForLog(timeout: string | undefined): string {
   if (!timeout) return "1h (default)";
   if (timeout === TIMEOUT_DISABLED) return "none (disabled)";
   return timeout;
+}
+
+function resolveJobLimitForLog(jobLimit: JobLimit | undefined): string {
+  if (!jobLimit) return "";
+  const left = Math.max(0, Math.round((jobLimit.at - Date.now()) / 60_000));
+  return `; ${jobLimit.scope} timeout-minutes: ${jobLimit.minutes} (${left}m left)`;
 }
 
 function resolveModelForLog(ctx: {
@@ -73,6 +80,7 @@ export function logRunStartup(ctx: {
   payload: ResolvedPayload;
   resolvedModel: string | undefined;
   agentName: string;
+  jobLimit: JobLimit | undefined;
 }): void {
   log.info(
     `» model:   ${resolveModelForLog({ payload: ctx.payload, resolvedModel: ctx.resolvedModel })}`
@@ -89,5 +97,7 @@ export function logRunStartup(ctx: {
   );
   log.info(`» push:    ${ctx.payload.push}`);
   log.info(`» shell:   ${ctx.payload.shell}`);
-  log.info(`» timeout: ${resolveTimeoutForLog(ctx.payload.timeout)}`);
+  log.info(
+    `» timeout: ${resolveTimeoutForLog(ctx.payload.timeout)}${resolveJobLimitForLog(ctx.jobLimit)}`
+  );
 }

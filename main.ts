@@ -133,7 +133,7 @@ import {
   materializeVertexCredentials,
   type VertexCredentials,
 } from "./utils/vertex.ts";
-import { resolveRun } from "./utils/workflow.ts";
+import { resolveDeadline, resolveRun } from "./utils/workflow.ts";
 import { dirtyTrackedPaths, gitStatusSummary, restoreDirtiedSince } from "./utils/worktree.ts";
 
 export { Inputs } from "./utils/payload.ts";
@@ -914,7 +914,7 @@ export async function main(): Promise<MainResult> {
 
     startInstallation(toolContext);
 
-    logRunStartup({ payload, resolvedModel, agentName: agent.name });
+    logRunStartup({ payload, resolvedModel, agentName: agent.name, jobLimit: runInfo.jobLimit });
 
     const instructions = resolveInstructions({
       payload,
@@ -1060,11 +1060,13 @@ export async function main(): Promise<MainResult> {
     // timeout enforcement: default is 1 hour, but can be overridden via flags in the prompt:
     // - --timeout=2h (or any duration like "--timeout=30m", "--timeout=1h30m") to set a custom timeout
     // - --notimeout to disable timeout entirely
+    // a job or step `timeout-minutes` GitHub would enforce first moves the deadline ahead of it
     const runTimeout = resolveRunTimeout(payload.timeout);
     if (runTimeout?.invalid) {
       log.warning(`invalid timeout "${payload.timeout}" (use --notimeout to disable), using 1h`);
     }
-    const deadlineAt = runTimeout && Date.now() + runTimeout.ms;
+    const deadline = resolveDeadline({ runTimeout, jobLimit: runInfo.jobLimit });
+    const deadlineAt = deadline?.at;
 
     // last thing before the agent: the hooks `$git` runs from now on, including any setup installed
     snapshotGitHooks(process.cwd());
@@ -1121,7 +1123,7 @@ export async function main(): Promise<MainResult> {
     agentPromise.catch(() => {});
 
     let result: Awaited<typeof agentPromise>;
-    const timeoutError = new Error(`agent run timed out after ${runTimeout?.label}`);
+    const timeoutError = new Error(deadline?.message);
     let timeoutId: NodeJS.Timeout | undefined;
     // never settles under --notimeout
     const timeoutPromise = new Promise<never>((_, reject) => {

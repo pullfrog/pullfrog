@@ -197,6 +197,9 @@ function isZenFreeTierGateError(message: string): boolean {
  */
 const RUN_TIMEOUT_PATTERN = /^agent run timed out after (\S+)/;
 
+/** the run stopped itself just before GitHub would cancel it on a `timeout-minutes` (`workflow.ts`) */
+const JOB_TIMEOUT_PATTERN = /^agent run timed out ahead of the (job|step)'s timeout-minutes: (\S+)/;
+
 /** `postRun`'s gate: the repo's stop script still failed after the agent's retries. */
 const STOP_SCRIPT_PATTERN = /^stop hook failed \(exit code (-?\d+)\): ([\s\S]*)$/;
 
@@ -590,6 +593,16 @@ function renderRunErrorBody(ctx: RenderContext): string {
         { label: "Repo settings", url: repoConsoleUrl(ctx.repo) },
         { label: "Flags", url: "https://pullfrog.com/docs/flags" },
       ],
+    });
+  }
+
+  const jobTimeout = JOB_TIMEOUT_PATTERN.exec(message);
+  if (jobTimeout) {
+    const owner = jobTimeout[1] === "job" ? "the job" : "the Pullfrog step";
+    return renderFailure({
+      headline: `This run stopped just before ${owner}'s \`timeout-minutes: ${jobTimeout[2]}\`, while still working.`,
+      detail: `Raise or remove \`timeout-minutes\` on ${owner} in the workflow file. A smaller PR or a lower effort also finishes sooner.`,
+      links: [{ label: "Custom workflows", url: "https://pullfrog.com/docs/custom-workflows" }],
     });
   }
 
