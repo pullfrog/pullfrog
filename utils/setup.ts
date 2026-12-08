@@ -16,6 +16,9 @@ export interface SetupOptions {
   tempDir: string;
 }
 
+/** every run's temp dir is `<os tmpdir>/pullfrog-XXXXXX`; Claude's host-wide deny rules match on it. */
+export const TEMP_DIR_PREFIX = "pullfrog-";
+
 /** GHA state key for the per-run temp dir; `entryPost.ts` spells it literally. */
 const TEMP_DIR_STATE = "temp_dir";
 
@@ -26,7 +29,7 @@ const TEMP_DIR_STATE = "temp_dir";
  * disk filled and every job on the runner died.
  */
 export function createTempDirectory(): { path: string; [Symbol.dispose]: () => void } {
-  const path = mkdtempSync(join(tmpdir(), "pullfrog-"));
+  const path = mkdtempSync(join(tmpdir(), TEMP_DIR_PREFIX));
   process.env.PULLFROG_TEMP_DIR = path;
   log.info(`» created temp dir at ${path}`);
   // a cancelled run exits from its signal handler, which skips the disposer, so

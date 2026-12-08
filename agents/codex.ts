@@ -16,8 +16,8 @@
  *   tool is confined to the workspace even if the agent ignores instructions.
  * - `CODEX_HOME` holds auth.json under PULLFROG_DATA_DIR, which the MCP shell's
  *   mount namespace tmpfs-overlays. NOTE codex exposes no path-deny surface of
- *   its own, so unlike claude this harness does NOT consume
- *   `ctx.secretDenyPaths` — the namespace overlay is the only layer here.
+ *   its own, so unlike claude (`CLAUDE_SECRET_DENY_PATTERNS`) the namespace
+ *   overlay is the only layer here.
  *
  * Feature toggles never use `--enable` / `--disable`: an unrecognized name is a
  * HARD arg-parse error on those (measured: `Error: Unknown feature flag`) but an

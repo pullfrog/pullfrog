@@ -148,10 +148,9 @@ process.stdin.on("end", async () => {
  * orchestrator call that isn't a dispatch.
  *
  * The hook process inherits the parent's PATH, so `node` resolves to the
- * runner's node binary; the `--settings` flag accepts either a path or a
- * literal JSON string per claude-code source `src/main.tsx` (`Path to a
- * settings JSON file or a JSON string`), but we use a path so the script
- * and its config sit side-by-side under `ctx.tmpdir`.
+ * runner's node binary. `command` names no run: it finds the script under the
+ * claude process's `HOME`, which is the run's tmpdir (see `hookCommand` in
+ * claude.ts), because these settings are also the host-wide managed file.
  *
  * `denyRules` are the native tools to deny (`CLAUDE_DENIED_TOOLS` + their
  * `Agent(...)` forms) at a settings-source rule — the authoritative,
@@ -163,7 +162,7 @@ process.stdin.on("end", async () => {
  * managed file, which is what keeps the two surfaces from drifting (#1179).
  */
 export function buildClaudePretoolGateSettings(
-  scriptAbsolutePath: string,
+  command: string,
   denyRules: string[]
 ): {
   hooks: {
@@ -176,22 +175,7 @@ export function buildClaudePretoolGateSettings(
 } {
   return {
     hooks: {
-      PreToolUse: [
-        {
-          matcher: "*",
-          hooks: [
-            {
-              type: "command",
-              // shell-quote-safe because tmpdir paths created via
-              // node:fs.mkdtempSync don't contain spaces, but pass via a
-              // literal that node parses as a single argv entry to be
-              // defensive against future tmpdir layout changes.
-              command: `node ${JSON.stringify(scriptAbsolutePath)}`,
-              timeout: 5,
-            },
-          ],
-        },
-      ],
+      PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command, timeout: 5 }] }],
     },
     permissions: { deny: denyRules },
   };

@@ -169,8 +169,6 @@ export interface AgentRunContext {
   resolvedModel?: string | undefined;
   mcpServerUrl: string;
   tmpdir: string;
-  /** harness-owned secret paths that agent filesystem tools must never read. */
-  secretDenyPaths?: string[] | undefined;
   /**
    * canonical bare names of state-mutating MCP tools the subagent gate must
    * deny (derived from each tool's `mutates` flag). embedded into the per-run

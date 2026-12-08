@@ -41,9 +41,12 @@ export function readProjectIdFromVertexServiceAccountJson(): string | undefined 
   }
 }
 
+/** where under its home a run keeps its Vertex key; Claude's host-wide deny rules cover it at any home. */
+export const SECRET_HOME_SUBDIR = ".pullfrog/secrets";
+
 function createSecretDir(): string {
   const base = process.env.PULLFROG_SECRET_HOME || process.env.HOME || homedir();
-  const secretDir = join(base, ".pullfrog", "secrets", randomUUID());
+  const secretDir = join(base, SECRET_HOME_SUBDIR, randomUUID());
   mkdirSync(secretDir, { recursive: true, mode: 0o700 });
   return secretDir;
 }

@@ -20,7 +20,7 @@
  * security is enforced at the tool layer, not the process layer.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { pullfrogMcpName } from "../external.ts";
@@ -40,10 +40,12 @@ import {
 } from "../utils/activity.ts";
 import { preflightClaudeSubscription } from "../utils/claudeSubscription.ts";
 import { formatJsonValue, log } from "../utils/cli.ts";
+import { PULLFROG_DATA_DIR } from "../utils/codexHome.ts";
 import { installFromNpmTarball } from "../utils/install.ts";
 import { findProviderErrorMatch } from "../utils/providerErrors.ts";
 import { resolveRunEffort } from "../utils/runEffort.ts";
 import { trustedBinary } from "../utils/sandbox.ts";
+import { TEMP_DIR_PREFIX } from "../utils/setup.ts";
 import { addSkill, installBundledSkills } from "../utils/skills.ts";
 import {
   DEFAULT_MAX_RETAINED_BYTES,
@@ -55,7 +57,7 @@ import {
 import { ThinkingTimer } from "../utils/timer.ts";
 import type { TodoTracker } from "../utils/todoTracking.ts";
 import { getDevDependencyVersion } from "../utils/version.ts";
-import { applyClaudeVertexEnv } from "../utils/vertex.ts";
+import { applyClaudeVertexEnv, SECRET_HOME_SUBDIR } from "../utils/vertex.ts";
 import {
   buildClaudePretoolGateSettings,
   buildClaudePretoolGateSource,
@@ -194,27 +196,19 @@ function writeMcpConfig(ctx: AgentRunContext): string {
  *
  * The flag settings carry the WHOLE boundary (`buildClaudeSettings`), not just
  * the gate: the native exec-tool deny, the `/proc` `/sys` `.git` and
- * `secretDenyPaths` denies, the sandbox `denyRead` and the Stop hook. A
+ * secret-dir denies, the sandbox `denyRead` and the Stop hook. A
  * settings-source deny holds under `--dangerously-skip-permissions` where the
  * `--disallowedTools` cliArg deny proved leaky, so this is a real second
  * surface rather than a courtesy copy — and it is what keeps the boundary in
  * force on a runner where the `/etc` write fails (#1179).
  */
-function writePretoolGateAssets(params: { ctx: AgentRunContext; stopHookPath: string }): {
-  scriptPath: string;
-  settingsPath: string;
-} {
-  const scriptPath = join(params.ctx.tmpdir, CLAUDE_PRETOOL_GATE_FILENAME);
-  writeFileSync(scriptPath, buildClaudePretoolGateSource(params.ctx.subagentDeniedTools));
+function writePretoolGateAssets(ctx: AgentRunContext): string {
+  const scriptPath = join(ctx.tmpdir, CLAUDE_PRETOOL_GATE_FILENAME);
+  writeFileSync(scriptPath, buildClaudePretoolGateSource(ctx.subagentDeniedTools));
   chmodSync(scriptPath, 0o755);
-  const settingsPath = join(params.ctx.tmpdir, CLAUDE_SETTINGS_FILENAME);
-  const settings = buildClaudeSettings({
-    ctx: params.ctx,
-    stopHookPath: params.stopHookPath,
-    pretoolGateScriptPath: scriptPath,
-  });
-  writeFileSync(settingsPath, JSON.stringify(settings));
-  return { scriptPath, settingsPath };
+  const settingsPath = join(ctx.tmpdir, CLAUDE_SETTINGS_FILENAME);
+  writeFileSync(settingsPath, JSON.stringify(buildClaudeSettings()));
+  return settingsPath;
 }
 
 /**
@@ -1004,8 +998,8 @@ const MANAGED_SETTINGS_PATH = `${MANAGED_SETTINGS_DIR}/managed-settings.json`;
 //
 // permissions.deny blocks native tools (Read, Grep, Edit, Glob) from accessing /proc and /sys,
 // the git surfaces (blanket Edit(.git/**) write deny + narrow .git/config read deny — see
-// nativeFsDenies.ts), and any path passed in via ctx.secretDenyPaths (codex auth dir, vertex
-// creds dir, etc.).
+// nativeFsDenies.ts), and the secret dirs in CLAUDE_SECRET_DENY_PATTERNS (codex auth dir, vertex
+// creds dir).
 // sandbox.filesystem.denyRead blocks the Bash tool sandbox from reading those paths.
 // allowManagedPermissionRulesOnly prevents malicious PRs from adding allow rules that override
 // our deny rules — safe in CI because --dangerously-skip-permissions makes allow/ask irrelevant.
@@ -1021,6 +1015,10 @@ const MANAGED_SETTINGS_PATH = `${MANAGED_SETTINGS_DIR}/managed-settings.json`;
  * install managed settings either).
  */
 const STOP_HOOK_GATE_URL_ENV = "PULLFROG_GATE_URL";
+
+/** set on a run a chat session started; the managed `PostToolUse` entry runs nothing without it, so
+ * a non-chat run, or an older action's run on the same host, never runs a script the agent planted */
+const CHAT_HOOK_ENV = "PULLFROG_CHAT_HOOK";
 
 /**
  * managed Stop hook. swaps the old `--resume <sessionId>` follow-up
@@ -1077,55 +1075,52 @@ function buildPosttoolHookScript(): string {
   ].join("\n");
 }
 
-function posttoolHookPath(ctx: AgentRunContext): string | null {
-  return ctx.payload.chatSession ? join(ctx.tmpdir, CLAUDE_POSTTOOL_HOOK_FILENAME) : null;
+/** a hook entry for one of the run's scripts: it finds it under `HOME`, the run's tmpdir, and does
+ * nothing on a run that has none (a claude on the host that is not Pullfrog's) */
+function hookCommand(file: string, runner: string): string {
+  return `f="$HOME/${file}"; [ -f "$f" ] || exit 0; exec ${runner}"$f"`;
 }
 
-interface ManagedSettingsParams {
-  ctx: AgentRunContext;
-  stopHookPath: string | null;
-  pretoolGateScriptPath: string;
-}
+/** every run's secret dirs, at any home: `PULLFROG_DATA_DIR` (codex auth) and the Vertex key dir */
+const CLAUDE_SECRET_DENY_PATTERNS = [`/${PULLFROG_DATA_DIR}`, `//**/${SECRET_HOME_SUBDIR}`];
 
 /**
  * The permission boundary itself, minus the two `allowManaged*Only` policy
  * flags that only mean anything in `/etc`. BOTH surfaces write this: the
  * managed file and the `--settings` flag. They used to disagree — the native
- * FS denies (`/proc`, `/sys`, `.git`, `secretDenyPaths`), the sandbox
+ * FS denies (`/proc`, `/sys`, `.git`, the secret dirs), the sandbox
  * `denyRead` and the Stop hook lived ONLY in the managed file, so a runner
  * without passwordless sudo silently ran with four of the seven rows absent
  * and no Stop-hook gate at all (#1179). One builder, two writers.
+ *
+ * It takes no run, and that is the point: `/etc/claude-code/managed-settings.json`
+ * is one file per host, and Claude Code reloads it mid-session whenever it
+ * changes, so two runs on one self-hosted host would each take the other's
+ * hooks and denies. Hooks find their scripts under `HOME` and the denies are
+ * patterns that cover every run's tmpdir and secret dirs, so every run writes
+ * the same bytes (see wiki/security.md).
  */
-function buildClaudeSettings(params: ManagedSettingsParams): Record<string, unknown> {
-  const secretDenyPaths = params.ctx.secretDenyPaths ?? [];
-  const toolDeny = secretDenyPaths.flatMap((path) => [
-    `Read(${path}/**)`,
-    `Read(/${path}/**)`,
-    `Grep(${path}/**)`,
-    `Grep(/${path}/**)`,
-    `Edit(${path}/**)`,
-    `Edit(/${path}/**)`,
-    `Glob(${path}/**)`,
-    `Glob(/${path}/**)`,
-  ]);
+function buildClaudeSettings(): Record<string, unknown> {
+  const toolDeny = CLAUDE_SECRET_DENY_PATTERNS.flatMap((pattern) =>
+    ["Read", "Grep", "Edit", "Glob"].map((tool) => `${tool}(${pattern}/**)`)
+  );
   // write-deny the pullfrog hook assets so a prompt-injected agent cannot
-  // rewrite the gate/Stop hook to capture the env it runs with. exact absolute
-  // paths under tmpdir; dual leading-slash mirrors the secretDenyPaths form.
-  // reads stay allowed (the files are not secret; the write is the vector).
-  // canonical set: action/agents/nativeFsDenies.ts. the MCP shell is sealed
-  // separately by the read-only bind in action/mcp/shell.ts.
-  const hookDeny = CLAUDE_HOOK_ASSET_RELPATHS.flatMap((rel) => {
-    const abs = join(params.ctx.tmpdir, rel);
-    return [`Edit(${abs})`, `Edit(/${abs})`];
-  });
-  // first on the agent's PATH, so its own write tool must not plant there either
-  const agentBin = join(params.ctx.tmpdir, AGENT_BIN_DIR_RELPATH);
-  hookDeny.push(`Edit(${agentBin}/**)`, `Edit(/${agentBin}/**)`);
+  // rewrite the gate/Stop hook to capture the env it runs with. matched in
+  // every run's tmpdir; reads stay allowed (the files are not secret; the
+  // write is the vector). canonical set: action/agents/nativeFsDenies.ts. the
+  // MCP shell is sealed separately by the read-only bind in action/mcp/shell.ts.
+  // `agent-bin` is first on the agent's PATH, so its own write tool must not plant there either.
+  const hookDeny = [...CLAUDE_HOOK_ASSET_RELPATHS, `${AGENT_BIN_DIR_RELPATH}/**`].map(
+    (rel) => `Edit(//**/${TEMP_DIR_PREFIX}*/${rel})`
+  );
   // single builder for both the PreToolUse gate hook and the native tool deny —
   // both fields are consumed here (and identically in the flag-settings path via
   // writePretoolGateAssets), keeping CLAUDE_DENY_RULES the single source.
-  const gate = buildClaudePretoolGateSettings(params.pretoolGateScriptPath, CLAUDE_DENY_RULES);
-  const base: Record<string, unknown> = {
+  const gate = buildClaudePretoolGateSettings(
+    hookCommand(CLAUDE_PRETOOL_GATE_FILENAME, "node "),
+    CLAUDE_DENY_RULES
+  );
+  return {
     permissions: {
       deny: [
         // CLAUDE_DENIED_TOOLS — the authoritative, bypass-immune deny.
@@ -1152,33 +1147,27 @@ function buildClaudeSettings(params: ManagedSettingsParams): Record<string, unkn
         ...hookDeny,
       ],
     },
-    sandbox: {
-      filesystem: {
-        denyRead: ["/proc", "/sys", ...secretDenyPaths],
-      },
+    // the Read denies above also reach the sandbox, so this lists only fixed paths
+    sandbox: { filesystem: { denyRead: ["/proc", "/sys", PULLFROG_DATA_DIR] } },
+    // PreToolUse gate replicated into managed settings so it survives the
+    // `allowManagedHooksOnly: true` policy gate (see
+    // src/utils/hooks/hooksConfigSnapshot.ts in claude-code source). the Stop
+    // hook (gate-server retries) and the chat PostToolUse hook ride the same object.
+    hooks: {
+      ...gate.hooks,
+      Stop: [{ hooks: [{ type: "command", command: hookCommand(CLAUDE_STOP_HOOK_FILENAME, "") }] }],
+      PostToolUse: [
+        {
+          hooks: [
+            {
+              type: "command",
+              command: `[ -n "$${CHAT_HOOK_ENV}" ] || exit 0; ${hookCommand(CLAUDE_POSTTOOL_HOOK_FILENAME, "")}`,
+            },
+          ],
+        },
+      ],
     },
   };
-  // PreToolUse gate replicated into managed settings so it survives the
-  // `allowManagedHooksOnly: true` policy gate (see
-  // src/utils/hooks/hooksConfigSnapshot.ts in claude-code source). the Stop
-  // hook (gate-server retries) is layered into the same `hooks` object when
-  // present so both fire under managed settings.
-  const hooks: Record<string, unknown> = {
-    ...gate.hooks,
-  };
-  if (params.stopHookPath) {
-    hooks.Stop = [
-      {
-        hooks: [{ type: "command", command: params.stopHookPath }],
-      },
-    ];
-  }
-  const posttool = posttoolHookPath(params.ctx);
-  if (posttool) {
-    hooks.PostToolUse = [{ hooks: [{ type: "command", command: posttool }] }];
-  }
-  base.hooks = hooks;
-  return base;
 }
 
 /**
@@ -1186,11 +1175,11 @@ function buildClaudeSettings(params: ManagedSettingsParams): Record<string, unkn
  * authoritative — flag-settings hooks are filtered once `allowManagedHooksOnly`
  * is in force, which is why the PreToolUse gate is replicated into both.
  */
-function buildManagedSettings(params: ManagedSettingsParams): Record<string, unknown> {
+function buildManagedSettings(): Record<string, unknown> {
   return {
     allowManagedPermissionRulesOnly: true,
     allowManagedHooksOnly: true,
-    ...buildClaudeSettings(params),
+    ...buildClaudeSettings(),
   };
 }
 
@@ -1200,10 +1189,12 @@ function buildManagedSettings(params: ManagedSettingsParams): Record<string, unk
  * overhead and its password prompt is a gratuitous failure. try the plain
  * write first, then sudo. see #1179.
  */
-function installManagedSettings(params: ManagedSettingsParams): boolean {
+function installManagedSettings(): boolean {
   if (process.env.CI !== "true") return false;
 
-  const content = JSON.stringify(buildManagedSettings(params), null, 2);
+  const content = JSON.stringify(buildManagedSettings(), null, 2);
+  // another run on this host already wrote it; a rewrite would only wake every session's watcher
+  if (readManagedSettings() === content) return true;
   try {
     mkdirSync(MANAGED_SETTINGS_DIR, { recursive: true });
     writeFileSync(MANAGED_SETTINGS_PATH, content);
@@ -1230,6 +1221,14 @@ function installManagedSettings(params: ManagedSettingsParams): boolean {
         "runner passwordless sudo, or make /etc/claude-code writable by the job user."
     );
     return false;
+  }
+}
+
+function readManagedSettings(): string | null {
+  try {
+    return readFileSync(MANAGED_SETTINGS_PATH, "utf8");
+  } catch {
+    return null;
   }
 }
 
@@ -1322,12 +1321,14 @@ export const claude = agent({
     // `gateServer.ts` for the decision policy.
     const stopHookPath = join(ctx.tmpdir, CLAUDE_STOP_HOOK_FILENAME);
     writeFileSync(stopHookPath, buildStopHookScript(), { mode: 0o755 });
-    const posttool = posttoolHookPath(ctx);
-    if (posttool) writeFileSync(posttool, buildPosttoolHookScript(), { mode: 0o755 });
+    if (ctx.payload.chatSession) {
+      const posttoolPath = join(ctx.tmpdir, CLAUDE_POSTTOOL_HOOK_FILENAME);
+      writeFileSync(posttoolPath, buildPosttoolHookScript(), { mode: 0o755 });
+    }
 
-    const pretoolGate = writePretoolGateAssets({ ctx, stopHookPath });
+    const settingsPath = writePretoolGateAssets(ctx);
 
-    installManagedSettings({ ctx, stopHookPath, pretoolGateScriptPath: pretoolGate.scriptPath });
+    installManagedSettings();
 
     // base args shared between initial run and continue runs
     const baseArgs = [
@@ -1337,7 +1338,7 @@ export const claude = agent({
       "--mcp-config",
       mcpConfigPath,
       "--settings",
-      pretoolGate.settingsPath,
+      settingsPath,
       "--verbose",
       "--disallowedTools",
       CLAUDE_DISALLOWED_TOOLS,
@@ -1404,6 +1405,7 @@ export const claude = agent({
     // claude-code refuses bypass mode as root unless told it is sandboxed; our policy layer holds at
     // any uid. undocumented, so revalidate on each claude-code bump (wiki/security.md).
     if (process.getuid?.() === 0) env.IS_SANDBOX = "1";
+    if (ctx.payload.chatSession) env[CHAT_HOOK_ENV] = "1";
     if (isBedrockRoute) {
       env.CLAUDE_CODE_USE_BEDROCK = "1";
     }

@@ -40,7 +40,7 @@ import { resolveBody } from "./utils/body.ts";
 import { postChatPlan } from "./utils/chatSession.ts";
 import { log } from "./utils/cli.ts";
 import { installCodenav, logCodenavCalls } from "./utils/codenav.ts";
-import { installCodexAuth, installXaiAuth, PULLFROG_DATA_DIR } from "./utils/codexHome.ts";
+import { installCodexAuth, installXaiAuth } from "./utils/codexHome.ts";
 import { checkConfiguredCredentials } from "./utils/credentialFallback.ts";
 import {
   initializeCredentialPool,
@@ -1079,14 +1079,6 @@ export async function main(): Promise<MainResult> {
       mcpServerUrl: mcpHttpServer.url,
       tmpdir,
       subagentDeniedTools,
-      // PULLFROG_DATA_DIR (/var/lib/pullfrog) holds codex auth.json + any
-      // future pullfrog-managed on-disk secrets. bash via MCP tmpfs-overlays
-      // it; agent native FS tools deny it via the same secretDenyPaths plumbing
-      // used for vertex creds. see wiki/security.md "Filesystem Sandbox".
-      secretDenyPaths: [
-        PULLFROG_DATA_DIR,
-        ...(vertexCredentials ? [vertexCredentials.secretDir] : []),
-      ],
       instructions,
       todoTracker,
       stopScript: runContext.repoSettings.stopScript,
