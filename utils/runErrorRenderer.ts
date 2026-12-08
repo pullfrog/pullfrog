@@ -62,6 +62,7 @@
  */
 
 import type { AgentCredential } from "../agents/shared.ts";
+import { getModelProviderKey, getProviderGatewayUrl, PROVIDER_GATEWAY_URL_ENV } from "../models.ts";
 import type { AgentDiagnostic } from "./agentHangReport.ts";
 import { formatAgentHangBody } from "./agentHangReport.ts";
 import {
@@ -160,6 +161,17 @@ function isContextOverflowError(message: string): boolean {
     /Session too large to compact/i.test(message) ||
     /Autocompact is thrashing/i.test(message)
   );
+}
+
+/**
+ * the variable naming the customer endpoint the run's provider was re-pointed at, if any. keyless
+ * auth's own loopback gateway sets the same variable and is not the customer's.
+ */
+function customerEndpointEnv(model: string | undefined): string | undefined {
+  const url = getProviderGatewayUrl(model);
+  if (!model || !url || /^https?:\/\/(localhost|127\.|\[::1\])/.test(url)) return undefined;
+  const provider = getModelProviderKey(model);
+  return provider ? PROVIDER_GATEWAY_URL_ENV[provider] : undefined;
 }
 
 /**
@@ -575,6 +587,15 @@ function renderRunErrorBody(ctx: RenderContext): string {
   if (isZenFreeTierGateError(message)) return formatZenFreeTierGate(ctx);
 
   if (isContextOverflowError(message)) {
+    // Claude Code compacts on the usage the endpoint reports, so an endpoint that over-reports thrashes on a small PR
+    const endpoint = customerEndpointEnv(ctx.model);
+    if (endpoint && /Autocompact is thrashing/i.test(message)) {
+      return renderFailure({
+        headline: "Claude Code's context filled up again right after every compaction.",
+        detail: `This run went through the endpoint in \`${endpoint}\`, and Claude Code decides when to compact from the token usage that endpoint reports. An endpoint that reports more input tokens than it was sent causes this, so check its usage figures against Anthropic's API.`,
+        links: [{ label: "Gateways", url: "https://pullfrog.com/docs/gateways" }],
+      });
+    }
     return renderFailure({
       headline: "This run outgrew the model's context window.",
       detail:
