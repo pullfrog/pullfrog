@@ -271,6 +271,7 @@ export async function fetchRunContext(params: {
     if (!response.ok) {
       // 404 (repo not found / app not installed) and 403 (token rejected) are
       // definitive; only 5xx leaves the secret state genuinely unknown, and those threw above.
+      log.info(`» run context answered ${response.status}: using defaults`);
       return defaultRunContext;
     }
 
