@@ -7,7 +7,7 @@ import { type AgentId, hasSimilarIssues, pullfrogMcpName, type XrepoConfig } fro
 import type { Mode } from "../modes.ts";
 import type { ToolState } from "../toolState.ts";
 import { closeBrowserDaemon } from "../utils/browser.ts";
-import type { OctokitWithPlugins } from "../utils/github.ts";
+import type { GitHubAppPermissions, OctokitWithPlugins } from "../utils/github.ts";
 import type { ResolvedPayload } from "../utils/payload.ts";
 import type { AccountPlan } from "../utils/runContext.ts";
 import type { RunRepo } from "../utils/runContextData.ts";
@@ -78,9 +78,11 @@ export interface ToolContext {
   // the tool. unlike the MCP token this one IS reachable by the agent — `gh`
   // can print it — so its scope is the whole boundary. see roleMirror.ts.
   ghToken: string | undefined;
+  ghPermissions: GitHubAppPermissions | undefined;
   // read-only credential `gh` gets inside the shell tool. reachable by the
   // agent like ghToken, so read-only scope is its boundary. see shellTokenPermissions.
   shellToken: string | undefined;
+  shellPermissions: GitHubAppPermissions | undefined;
   // cross-repo access sets, resolved server-side. undefined ⇒ single-repo run.
   // checkout_repo / list_repos gate on this; resolveRepoCtx routes by tier.
   xrepo: XrepoConfig | undefined;

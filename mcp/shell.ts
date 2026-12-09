@@ -9,7 +9,7 @@ import { decode as toonDecode } from "@toon-format/toon";
 import { type } from "arktype";
 import { ensureBrowserDaemon } from "../utils/browser.ts";
 import { log } from "../utils/log.ts";
-import { formatPermissions, shellTokenPermissions } from "../utils/roleMirror.ts";
+import { formatPermissions } from "../utils/roleMirror.ts";
 import {
   buildSandboxInvocation,
   CHECKOUT_MOVED,
@@ -248,8 +248,10 @@ function shellEnv(ctx: ToolContext) {
 
 /** spelled out so the agent never has to probe what `gh` can do */
 function describeGh(ctx: ToolContext): string {
-  if (!ctx.shellToken || shellEnv(ctx).GH_TOKEN !== ctx.shellToken) return "";
-  return ` \`gh\` is authenticated for ${ctx.repo.owner}/${ctx.repo.name} with a token limited to ${formatPermissions(shellTokenPermissions)}.`;
+  if (!ctx.shellToken || !ctx.shellPermissions || shellEnv(ctx).GH_TOKEN !== ctx.shellToken) {
+    return "";
+  }
+  return ` \`gh\` is authenticated for ${ctx.repo.owner}/${ctx.repo.name} with a token limited to ${formatPermissions(ctx.shellPermissions)}.`;
 }
 
 export function ShellTool(ctx: ToolContext) {

@@ -37,9 +37,10 @@ export interface LearningsHeading {
   endLine: number;
 }
 
-/** the two installation permissions a run adapts to; the rest of the server's object is ignored. */
+/** the installation permissions a run adapts to; the rest of the server's object is ignored. */
 export interface AppPermissions {
   contents?: string | undefined;
+  statuses?: string | undefined;
   workflows?: string | undefined;
 }
 

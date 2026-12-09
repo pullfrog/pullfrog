@@ -1,5 +1,6 @@
 import type { AuthorPermission } from "../external.ts";
 import type { GitHubAppPermissions } from "./github.ts";
+import type { AppPermissions } from "./runContext.ts";
 
 /**
  * The token every shell gets for `gh`, whatever the triggerer's role. Read-only, so it
@@ -13,6 +14,15 @@ export const shellTokenPermissions = {
   issues: "read",
   pull_requests: "read",
 } as const satisfies GitHubAppPermissions;
+
+/**
+ * Reads both agent tokens carry only where the installation grants them: a mint asking
+ * for more than the App holds fails outright, and installs accept a new permission one
+ * by one. `statuses` is `read`, never `write`, for the reason `checks` is.
+ */
+export function grantedReads(app: AppPermissions): GitHubAppPermissions {
+  return app.statuses === "read" || app.statuses === "write" ? { statuses: "read" } : {};
+}
 
 /**
  * The installation-token permission set that mirrors the triggering user's own
@@ -59,7 +69,8 @@ export const shellTokenPermissions = {
  * - `checks` is `read`, never `write`, for the same class of reason: every role
  *   can read a PR's check runs, but no human role can write one, and write would
  *   let the agent post its own passing `pullfrog-approval` status
- *   (see wiki/review-approval.md).
+ *   (see wiki/review-approval.md). `statuses`, added by `grantedReads` where the
+ *   installation grants it, holds the same rule: read only, so no forged status.
  * - Every qualifying role therefore receives the SAME set. The role decides
  *   whether a token is minted at all, not how wide it is — `admin`, `maintain`
  *   and `write` could not be told apart anyway, because everything that

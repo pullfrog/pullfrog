@@ -8,8 +8,14 @@ import type {
 } from "../external.ts";
 import { log } from "./cli.ts";
 import { onExitSignal } from "./exitHandler.ts";
+import type { GitHubAppPermissions } from "./github.ts";
 import { acquireNewToken, type OidcCredentials } from "./github.ts";
-import { formatPermissions, mirrorRolePermissions, shellTokenPermissions } from "./roleMirror.ts";
+import {
+  formatPermissions,
+  grantedReads,
+  mirrorRolePermissions,
+  shellTokenPermissions,
+} from "./roleMirror.ts";
 import type { AppPermissions } from "./runContext.ts";
 import { maskSecret } from "./secretCommands.ts";
 
@@ -72,9 +78,12 @@ export type TokenRef = {
   // user's own repo role. undefined below the mirror threshold (read/none),
   // which is what withholds the tool entirely. see roleMirror.ts.
   ghToken?: string | undefined;
+  // what ghToken was minted with, so tool descriptions name the scope the token holds.
+  ghPermissions?: GitHubAppPermissions | undefined;
   // read-only credential for `gh` inside the shell. undefined when the run has
   // no shell, or on the external-GH_TOKEN path. see shellTokenPermissions.
   shellToken?: string | undefined;
+  shellPermissions?: GitHubAppPermissions | undefined;
   // re-mint the git-scoped token matching `stale` (the write gitToken or the
   // read readToken) for push retries, when GitHub hands out a token its
   // git-over-HTTPS edge never accepts. undefined on the external-GH_TOKEN path
@@ -134,8 +143,11 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
 
   const externalToken = process.env.GH_TOKEN;
   // `gh` runs in the shell sandbox and its aliases are shell capability: no shell, no `gh` (#1517)
-  const ghPermissions =
+  const mirrored =
     params.shell === "disabled" ? undefined : mirrorRolePermissions(params.authorPermission);
+  const ghPermissions = mirrored
+    ? { ...mirrored, ...grantedReads(params.appPermissions) }
+    : undefined;
 
   // external token takes precedence - use for both git and MCP
   if (externalToken) {
@@ -153,6 +165,7 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
       // the scope is the user's to choose here, but the role threshold still
       // decides whether the agent gets a CLI credential at all.
       ghToken: ghPermissions ? externalToken : undefined,
+      ghPermissions,
       async [Symbol.asyncDispose]() {
         mcpTokenValue = undefined;
         // GH_TOKEN isn't acquired here, so it's not revoked here either
@@ -233,10 +246,11 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
 
   // like ghToken, printable by the agent, so read-only scope on this repo is its whole boundary.
   let shellToken: string | undefined;
+  const shellPermissions = { ...shellTokenPermissions, ...grantedReads(params.appPermissions) };
   if (params.shell !== "disabled") {
-    shellToken = await acquireNewToken({ permissions: shellTokenPermissions });
+    shellToken = await acquireNewToken({ permissions: shellPermissions });
     maskSecret(shellToken);
-    log.info(`» acquired shell token (${formatPermissions(shellTokenPermissions)})`);
+    log.info(`» acquired shell token (${formatPermissions(shellPermissions)})`);
   }
 
   // read-tier token for cloning read-only secondaries (cross-repo only).
@@ -382,7 +396,9 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
     mcpToken,
     readToken,
     ghToken,
+    ghPermissions,
     shellToken,
+    shellPermissions,
     refreshGitToken,
     [Symbol.asyncDispose]: dispose,
   };

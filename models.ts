@@ -505,26 +505,19 @@ export const bundledProviders = {
       // fact. saying it in the picker is the half that stops the run happening.
       "kimi-k3": {
         displayName: "Kimi K3",
-        description: "1M context, but only on Allegretto and above · Moderato caps it at 256K",
-        resolve: "kimi-code-plan-cn/k3",
-        effort: ["none", "low", "high", "max"],
-        subagentModel: "kimi-k2",
-      },
-      // `preferred` sits on the 256K variant rather than the 1M flagship, which
-      // inverts the usual "top tier wins" rule for a reason specific to Kimi:
-      // below Allegretto the two are the SAME 256K ceiling and `k3` charges
-      // roughly double the quota for it, so on the median tier the flagship is
-      // strictly dominated rather than merely pricier. This flag seeds the
-      // onboarding pick (`getRecommendedSlug`) and wins key-only auto-select
-      // (`autoSelectModel`), which are exactly the two moments nobody has
-      // chosen yet.
-      "kimi-k3-256k": {
-        displayName: "Kimi K3 256K",
-        description: "Same model at 256K for ~half the quota · Moderato or above",
-        resolve: "kimi-code-plan-cn/k3-256k",
-        effort: ["none", "low", "high", "max"],
+        description: "1M context on Pro (Allegretto) and above · Plus (Moderato) caps it at 256K",
+        resolve: "kimi-code-plan-cn/k3.1-pro",
+        effort: ["low", "high", "max"],
         preferred: true,
         subagentModel: "kimi-k2",
+      },
+      // Kimi retires `k3` and `k3-256k` from the plan on 2026-12-18 and K3.1 Pro
+      // has no 256K variant, so stored picks fold into `kimi-k3`.
+      "kimi-k3-256k": {
+        displayName: "Kimi K3 256K",
+        resolve: "kimi-code-plan-cn/k3-256k",
+        effort: ["none", "low", "high", "max"],
+        fallback: "kimi-for-coding/kimi-k3",
       },
       "kimi-k2": {
         displayName: "Kimi K2",
