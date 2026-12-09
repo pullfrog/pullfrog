@@ -570,7 +570,7 @@ export const bundledProviders = {
       },
       "muse-ember": {
         displayName: "Muse Ember",
-        resolve: "meta/muse-ember-1.0",
+        resolve: "meta/muse-ember-1.1",
         effort: ["minimal", "low", "medium", "high", "xhigh", "max"],
         openRouterResolve: "openrouter/meta/muse-ember",
       },
@@ -1706,7 +1706,7 @@ export const bundledProviders = {
       },
       "muse-ember": {
         displayName: "Muse Ember",
-        resolve: "vercel/meta/muse-ember",
+        resolve: "vercel/meta/muse-ember-1.1",
         effort: ["minimal", "low", "medium", "high", "xhigh", "max"],
       },
       "mistral-large": {
