@@ -40,7 +40,8 @@ const TRUNCATION_LINE_BOUNDARY_TOLERANCE = 4096;
 export function truncateAtLineBoundary(body: string, cap: number): string {
   if (body.length <= cap) return body;
   const head = body.slice(0, cap);
-  const lastNewline = head.lastIndexOf("\n");
+  // from the cap itself, so a line ending exactly there is kept
+  const lastNewline = body.lastIndexOf("\n", cap);
   if (lastNewline <= 0) return head;
   if (cap - lastNewline > TRUNCATION_LINE_BOUNDARY_TOLERANCE) return head;
   return head.slice(0, lastNewline);

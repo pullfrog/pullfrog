@@ -40,6 +40,17 @@ export function mentionableText(body: string): string {
     .join("\n");
 }
 
+/**
+ * whether `body` mentions one of `handles` where a mention can request a run, read as GitHub reads
+ * one: not inside an email address (`support@pullfrog.com`) or a longer login (`@pullfrogger`).
+ */
+export function mentionsAny(body: string, handles: string[]): boolean {
+  const text = mentionableText(body).toLowerCase();
+  return handles.some((handle) =>
+    new RegExp(`(?<![\\w.+%-])${handle.toLowerCase()}(?![\\w-])`).test(text)
+  );
+}
+
 /** the handles a mention of this run's bot can use; a custom App may have been renamed. */
 export function mentionHandles(): string[] {
   return [...new Set(["@pullfrog", `@${runBotLogin}`])];

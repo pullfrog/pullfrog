@@ -6,9 +6,10 @@ import * as yes from "yes";
 import { resolveBodyAssets } from "../utils/body.ts";
 import { stripExistingFooter } from "../utils/buildPullfrogFooter.ts";
 import { getGraphqlRateLimitResetMs } from "../utils/github.ts";
-import { isPullfrog, mentionableText, mentionHandles } from "../utils/isPullfrog.ts";
+import { isPullfrog, mentionHandles, mentionsAny } from "../utils/isPullfrog.ts";
 import { retryTransientOctokit } from "../utils/isTransientNetworkError.ts";
 import { log } from "../utils/log.ts";
+import { type PatchLine, parsePatch } from "../utils/patch.ts";
 import { isOutsideAuthor } from "../utils/payload.ts";
 import { getThumbsUpCommentIds } from "../utils/thumbsUp.ts";
 import { assertOwnTarget, isReaderRun } from "./currentObject.ts";
@@ -123,50 +124,19 @@ function extractCommentedLines(
   endLine: number | null,
   side: "LEFT" | "RIGHT"
 ): string {
-  const lines = diffHunk.split("\n");
-  if (lines.length <= 1) return diffHunk;
-
-  const header = lines[0];
-  const contentLines = lines.slice(1);
-
-  // parse header: @@ -old_start,old_count +new_start,new_count @@
-  const headerMatch = header.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-  if (!headerMatch) return diffHunk;
-
-  const hunkOldStart = parseInt(headerMatch[1], 10);
-  const hunkNewStart = parseInt(headerMatch[2], 10);
+  const [header, ...contentLines] = parsePatch(diffHunk);
+  if (header?.kind !== "hunk" || contentLines.length === 0) return diffHunk;
 
   // LEFT = old file (deletions), RIGHT = new file (additions)
-  const hunkStart = side === "LEFT" ? hunkOldStart : hunkNewStart;
+  const hunkStart = side === "LEFT" ? header.oldStart : header.newStart;
   const commentStart = startLine ?? endLine ?? hunkStart;
   const commentEnd = endLine ?? commentStart;
 
-  // walk through diff lines, tracking line numbers for both old and new files
-  // - lines: old file only (LEFT)
-  // + lines: new file only (RIGHT)
-  // context lines: both files
-  type DiffLine = { text: string; lineNum: number | null };
-  const diffLines: DiffLine[] = [];
-  let oldLineNum = hunkOldStart;
-  let newLineNum = hunkNewStart;
-
-  for (const line of contentLines) {
-    const prefix = line[0];
-    if (prefix === "-") {
-      // deletion - only has old line number
-      diffLines.push({ text: line, lineNum: side === "LEFT" ? oldLineNum : null });
-      oldLineNum++;
-    } else if (prefix === "+") {
-      // addition - only has new line number
-      diffLines.push({ text: line, lineNum: side === "RIGHT" ? newLineNum : null });
-      newLineNum++;
-    } else {
-      // context - has both line numbers
-      diffLines.push({ text: line, lineNum: side === "LEFT" ? oldLineNum : newLineNum });
-      oldLineNum++;
-      newLineNum++;
-    }
-  }
+  // - lines: old file only (LEFT); + lines: new file only (RIGHT); context lines: both files
+  const diffLines = contentLines.map((line) => ({
+    text: line.text,
+    lineNum: lineOnSide(line, side),
+  }));
 
   // find lines for comment range with context
   const targetStart = commentStart - CONTEXT_PADDING;
@@ -190,9 +160,17 @@ function extractCommentedLines(
   }
 
   if (truncatedBefore > 0) {
-    return `${header}\n... (${truncatedBefore} lines above) ...\n${result.join("\n")}`;
+    return `${header.text}\n... (${truncatedBefore} lines above) ...\n${result.join("\n")}`;
   }
-  return `${header}\n${result.join("\n")}`;
+  return `${header.text}\n${result.join("\n")}`;
+}
+
+/** the line a diff line sits at on one side, or null when it has none there. */
+function lineOnSide(line: PatchLine, side: "LEFT" | "RIGHT"): number | null {
+  if (line.kind === "context") return side === "LEFT" ? line.oldLine : line.newLine;
+  if (line.kind === "removed") return side === "LEFT" ? line.oldLine : null;
+  if (line.kind === "added") return side === "RIGHT" ? line.newLine : null;
+  return null;
 }
 
 // parsed hunk from a unified diff
@@ -208,28 +186,20 @@ export type ParsedHunk = {
 // parse a full file patch into individual hunks
 export function parseFilePatches(patch: string): ParsedHunk[] {
   const hunks: ParsedHunk[] = [];
-  const lines = patch.split("\n");
-
-  let currentHunk: ParsedHunk | null = null;
-
-  for (const line of lines) {
-    const hunkMatch = line.match(/@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
-    if (hunkMatch) {
-      if (currentHunk) hunks.push(currentHunk);
-      currentHunk = {
-        header: line,
-        oldStart: parseInt(hunkMatch[1], 10),
-        oldCount: parseInt(hunkMatch[2] ?? "1", 10),
-        newStart: parseInt(hunkMatch[3], 10),
-        newCount: parseInt(hunkMatch[4] ?? "1", 10),
+  for (const line of parsePatch(patch)) {
+    if (line.kind === "hunk") {
+      hunks.push({
+        header: line.text,
+        oldStart: line.oldStart,
+        oldCount: line.oldCount,
+        newStart: line.newStart,
+        newCount: line.newCount,
         content: [],
-      };
-    } else if (currentHunk) {
-      currentHunk.content.push(line);
+      });
+    } else {
+      hunks.at(-1)?.content.push(line.text);
     }
   }
-  if (currentHunk) hunks.push(currentHunk);
-
   return hunks;
 }
 
@@ -675,9 +645,7 @@ export function concurrentThreads(
  * does one shown in code.
  */
 function mentionsPullfrog(body: string | null | undefined): boolean {
-  if (!body) return false;
-  const text = mentionableText(body).toLowerCase();
-  return mentionHandles().some((handle) => text.includes(handle));
+  return !!body && mentionsAny(body, mentionHandles());
 }
 
 interface GetReviewDataInput {

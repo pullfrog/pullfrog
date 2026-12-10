@@ -10,6 +10,7 @@ import { countLinesInRanges, getDiffCoverageBreakdown } from "../utils/diffCover
 import { fixDoubleEscapedString } from "../utils/fixDoubleEscapedString.ts";
 import { isPullfrog } from "../utils/isPullfrog.ts";
 import { countOutstandingPullfrogThreads } from "../utils/outstandingThreads.ts";
+import { parsePatch } from "../utils/patch.ts";
 import { patchWorkflowRunFields } from "../utils/patchWorkflowRunFields.ts";
 import { badgeHeadings, badgeInlineComment } from "../utils/severityBadge.ts";
 import { deleteProgressComment, retireProgressCommentForReview } from "./comment.ts";
@@ -53,31 +54,9 @@ type PullFile = RestEndpointMethodTypes["pulls"]["listFiles"]["response"]["data"
 export function commentableLinesForFile(patch: string | undefined): CommentableLines {
   const right = new Set<number>();
   const left = new Set<number>();
-  if (!patch) return { RIGHT: right, LEFT: left };
-
-  let oldLine = 0;
-  let newLine = 0;
-  for (const line of patch.split("\n")) {
-    const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-    if (hunk) {
-      oldLine = parseInt(hunk[1], 10);
-      newLine = parseInt(hunk[2], 10);
-      continue;
-    }
-    const changeType = line[0];
-    if (changeType === "+") {
-      right.add(newLine);
-      newLine++;
-    } else if (changeType === "-") {
-      left.add(oldLine);
-      oldLine++;
-    } else if (changeType === " ") {
-      right.add(newLine);
-      left.add(oldLine);
-      newLine++;
-      oldLine++;
-    }
-    // "\" (no newline marker) and anything else: skip, don't advance counters
+  for (const line of parsePatch(patch ?? "")) {
+    if (line.kind === "added" || line.kind === "context") right.add(line.newLine);
+    if (line.kind === "removed" || line.kind === "context") left.add(line.oldLine);
   }
   return { RIGHT: right, LEFT: left };
 }
@@ -1094,17 +1073,23 @@ export async function createReviewWithStrandedRecovery(
   ctx: ToolContext,
   params: RestEndpointMethodTypes["pulls"]["createReview"]["parameters"]
 ): Promise<Awaited<ReturnType<typeof ctx.octokit.rest.pulls.createReview>>> {
-  try {
-    return await createReviewOrComment(ctx, params);
-  } catch (err) {
-    await clearStrandedPendingReview(ctx, {
-      owner: params.owner,
-      repo: params.repo,
-      pull_number: params.pull_number,
-      originalErr: err,
+  const earlier = await settleReviewDraft(ctx);
+  if (earlier) return earlier;
+  const pr = { owner: params.owner, repo: params.repo, pull_number: params.pull_number };
+  const sent = Date.now();
+  return await createReviewOrComment(ctx, params)
+    .catch(async (err: unknown) => {
+      await clearStrandedPendingReview(ctx, { ...pr, originalErr: err });
+      return await createReviewOrComment(ctx, params);
+    })
+    .catch((err: unknown) => {
+      // GitHub can publish a review and still fail the request. a refusal published nothing
+      const status = getHttpStatus(err);
+      if (status === undefined || status >= 500 || isTransientReviewError(err)) {
+        ctx.toolState.reviewDraft = { ...pr, sent, failed: Date.now() };
+      }
+      throw err;
     });
-    return await createReviewOrComment(ctx, params);
-  }
 }
 
 async function createReviewOrComment(
@@ -1163,6 +1148,8 @@ async function publishDraftReview(
   params: RestEndpointMethodTypes["pulls"]["createReview"]["parameters"],
   opts: FooterOpts
 ): Promise<Awaited<ReturnType<typeof ctx.octokit.rest.pulls.submitReview>>> {
+  const earlier = await settleReviewDraft(ctx);
+  if (earlier) return earlier;
   // create as PENDING (strip event) so we get the review ID before publishing
   const { event: _, ...pendingParams } = params;
   let pending: Awaited<ReturnType<typeof ctx.octokit.rest.pulls.createReview>>;
@@ -1262,9 +1249,87 @@ async function publishDraftReview(
       log.debug(
         `» failed to delete pending review ${pending.data.id}: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`
       );
+      // a 404 means the draft is gone unposted. anything else leaves it possibly published.
+      if (getHttpStatus(cleanupErr) !== 404) {
+        ctx.toolState.reviewDraft = {
+          owner: params.owner,
+          repo: params.repo,
+          pull_number: params.pull_number,
+          review_id: pending.data.id,
+        };
+      }
     }
     throw err;
   }
+}
+
+/**
+ * settle a draft an earlier submission left behind with its fate unknown: adopt it when GitHub
+ * published it despite the submit error, else delete it. without this, the retry (the tool's own,
+ * or the agent calling again) posts the review a second time.
+ */
+async function settleReviewDraft(ctx: ToolContext) {
+  const draft = ctx.toolState.reviewDraft;
+  if (!draft) return undefined;
+  const pr = { owner: draft.owner, repo: draft.repo, pull_number: draft.pull_number };
+  // a one-step submission leaves no draft id: the review it may have posted is the first one
+  // stamped while it was in flight
+  const reviewId =
+    "review_id" in draft
+      ? draft.review_id
+      : pullfrogReviews({
+          reviews: await ctx.octokit.paginate(ctx.octokit.rest.pulls.listReviews, {
+            ...pr,
+            per_page: 100,
+          }),
+          from: draft.sent,
+          to: draft.failed,
+        })[0]?.id;
+  const review =
+    reviewId === undefined
+      ? undefined
+      : await ctx.octokit.rest.pulls
+          .getReview({ ...pr, review_id: reviewId })
+          .catch((err: unknown) => {
+            if (getHttpStatus(err) === 404) return undefined;
+            throw err;
+          });
+  if (review && review.data.state !== "PENDING") {
+    ctx.toolState.reviewDraft = undefined;
+    log.info(
+      `» review ${review.data.id} was published despite an earlier submit error; adopting it`
+    );
+    return review;
+  }
+  if (review) {
+    await ctx.octokit.rest.pulls
+      .deletePendingReview({ ...pr, review_id: review.data.id })
+      .catch((err: unknown) => {
+        if (getHttpStatus(err) !== 404) throw err;
+      });
+  }
+  ctx.toolState.reviewDraft = undefined;
+  return undefined;
+}
+
+/**
+ * the reviews Pullfrog submitted between two instants, oldest first. GitHub stamps a review to the
+ * second, so the bounds widen to whole seconds.
+ */
+function pullfrogReviews<
+  T extends { state: string; submitted_at?: string; user: { login: string } | null },
+>(params: { reviews: T[]; from: number; to?: number }): T[] {
+  const from = Math.floor(params.from / 1000) * 1000;
+  const to = Math.ceil((params.to ?? Number.POSITIVE_INFINITY) / 1000) * 1000;
+  return params.reviews.filter((review) => {
+    const submitted = new Date(review.submitted_at ?? 0).getTime();
+    return (
+      isPullfrog(review.user?.login) &&
+      review.state !== "PENDING" &&
+      submitted >= from &&
+      submitted <= to
+    );
+  });
 }
 
 /** what a review on the PR settles for this run, whichever path posted it. */
@@ -1332,12 +1397,7 @@ export async function adoptPostedReview(ctx: ToolContext): Promise<void> {
       log.info(`» could not check the PR for a posted review: ${err}`);
       return [];
     });
-  const posted = reviews.findLast(
-    (review) =>
-      isPullfrog(review.user?.login) &&
-      review.state !== "PENDING" &&
-      new Date(review.submitted_at ?? 0).getTime() >= ctx.toolState.startedAt
-  );
+  const posted = pullfrogReviews({ reviews, from: ctx.toolState.startedAt }).at(-1);
   if (!posted) return;
   log.info(`» adopting review ${posted.id}, posted without create_pull_request_review`);
   await recordSubmittedReview(ctx, {

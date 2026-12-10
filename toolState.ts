@@ -170,6 +170,13 @@ export interface ToolState {
     nodeId: string;
     reviewedSha: string | undefined;
   };
+  // a review submission that failed without telling whether GitHub published it anyway: the draft
+  // it left, or for a one-step submission the window it was in flight. the next submission settles
+  // it first, so a retry never posts the review twice.
+  reviewDraft?:
+    | { owner: string; repo: string; pull_number: number; review_id: number }
+    | { owner: string; repo: string; pull_number: number; sent: number; failed: number }
+    | undefined;
   // approval verdict recorded by create_pull_request_review: whether Pullfrog
   // would approve this PR (the agent's `approved` intent AND no outstanding
   // unresolved Pullfrog-originated review threads). drives the opt-in
