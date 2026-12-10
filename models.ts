@@ -1017,14 +1017,14 @@ export const bundledProviders = {
         // so stored picks land on Big Pickle.
         fallback: "opencode/big-pickle",
       },
-      // Zen's FREE Flint 40B (listed 2026-10-21), the ninth promo: Recursive's
-      // open-weights MoE, 2.5B active. Zen's docs: free-period data may train
-      // the model, kept 30 days.
+      // Zen's FREE Flint (listed 2026-10-21 as Flint 40B), the ninth promo:
+      // Recursive's MoE coding model. Zen swapped the promo to Flint 1.1 on
+      // 2026-12-09, which publishes no effort rungs. Zen's docs: free-period
+      // data may train the model, kept 30 days.
       flint: {
         displayName: "Flint",
         description: "Free on Zen for a limited time",
-        resolve: "opencode/flint-40b-free",
-        effort: ["low", "medium", "high", "xhigh", "max"],
+        resolve: "opencode/flint-v1.1-free",
         // free to run, still gated on the provider's own OPENCODE_API_KEY —
         // see the big-pickle note above (#1077).
         isFree: true,
