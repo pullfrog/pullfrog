@@ -365,7 +365,7 @@ function buildFsMounts(options: { gitWritable: boolean; shimWritable: boolean })
     // inside the sandbox: that name is not on the `filterEnv` safe list, so in
     // restricted mode it expands to empty and the mount silently no-ops in the
     // one tier it exists to protect. `$RUNNER_TEMP` above is safe only because
-    // `RUNNER_` is an allowed prefix.
+    // it is on that list.
     options.shimWritable ? "" : shimMount(),
     hookMounts(),
     `cd "$PWD" 2>/dev/null;`,

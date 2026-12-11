@@ -39,13 +39,66 @@ export function isUnsendableSecret(name: string, value: string): boolean {
 
 // --- subprocess env filtering ---
 
-// prefixes whose vars are safe to pass through (runner metadata, workflow context).
-// GITHUB_TOKEN/GH_TOKEN match the GITHUB_ prefix but are still filtered by default because
-// isSensitiveEnvName() catches the _TOKEN suffix; users can opt in explicitly via the allowlist.
-const SAFE_ENV_PREFIXES = ["GITHUB_", "RUNNER_", "JAVA_HOME_", "GOROOT_"];
+// prefixes whose vars are safe to pass through (runner image toolchain paths)
+const SAFE_ENV_PREFIXES = ["JAVA_HOME_", "GOROOT_"];
+
+/**
+ * the runner's own variables, by name: GitHub's documented defaults, and `RUNNER_TRACKING_ID`, by which
+ * the runner kills a job's orphaned processes. a `GITHUB_` prefix also passed a workflow's own `GITHUB_PAT`.
+ * https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables
+ */
+const RUNNER_ENV_NAMES = [
+  "GITHUB_ACTION",
+  "GITHUB_ACTION_PATH",
+  "GITHUB_ACTION_REPOSITORY",
+  "GITHUB_ACTIONS",
+  "GITHUB_ACTOR",
+  "GITHUB_ACTOR_ID",
+  "GITHUB_API_URL",
+  "GITHUB_ARTIFACTS",
+  "GITHUB_ARTIFACTS_LIST",
+  "GITHUB_BASE_REF",
+  "GITHUB_ENV",
+  "GITHUB_EVENT_NAME",
+  "GITHUB_EVENT_PATH",
+  "GITHUB_GRAPHQL_URL",
+  "GITHUB_HEAD_REF",
+  "GITHUB_JOB",
+  "GITHUB_OUTPUT",
+  "GITHUB_PATH",
+  "GITHUB_REF",
+  "GITHUB_REF_NAME",
+  "GITHUB_REF_PROTECTED",
+  "GITHUB_REF_TYPE",
+  "GITHUB_REPOSITORY",
+  "GITHUB_REPOSITORY_ID",
+  "GITHUB_REPOSITORY_OWNER",
+  "GITHUB_REPOSITORY_OWNER_ID",
+  "GITHUB_RETENTION_DAYS",
+  "GITHUB_RUN_ATTEMPT",
+  "GITHUB_RUN_ID",
+  "GITHUB_RUN_NUMBER",
+  "GITHUB_SERVER_URL",
+  "GITHUB_SHA",
+  "GITHUB_STEP_SUMMARY",
+  "GITHUB_TRIGGERING_ACTOR",
+  "GITHUB_WORKFLOW",
+  "GITHUB_WORKFLOW_REF",
+  "GITHUB_WORKFLOW_SHA",
+  "GITHUB_WORKSPACE",
+  "RUNNER_ARCH",
+  "RUNNER_DEBUG",
+  "RUNNER_ENVIRONMENT",
+  "RUNNER_NAME",
+  "RUNNER_OS",
+  "RUNNER_TEMP",
+  "RUNNER_TOOL_CACHE",
+  "RUNNER_TRACKING_ID",
+];
 
 // exact var names safe to pass through (system + runner image toolchain)
 const SAFE_ENV_NAMES = new Set([
+  ...RUNNER_ENV_NAMES,
   // system
   "CI",
   "HOME",
@@ -119,7 +172,7 @@ function isSafeEnvVar(key: string): boolean {
  * GitHub Actions workflow-command FILE paths. Writing to any of them mutates the
  * job itself — `$GITHUB_ENV` injects env into later steps, `$GITHUB_PATH`
  * prepends to PATH, `$GITHUB_OUTPUT` forges step outputs. They pass
- * `isSafeEnvVar` on the `GITHUB_`/`RUNNER_` prefix and carry no secret, so
+ * `isSafeEnvVar` as GitHub defaults and carry no secret, so
  * they were never the allowlist's concern — but a package manager running a
  * third-party `postinstall` is arbitrary code execution OUTSIDE the shell tool's
  * mount namespace (see wiki/security.md), which is exactly the boundary those
