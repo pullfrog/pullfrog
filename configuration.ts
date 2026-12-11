@@ -47,6 +47,14 @@ const defaults: ConfigField[] = [
     nullable: true,
     description: "standing instructions for every run",
   },
+  {
+    key: "router.instructions",
+    field: "routerInstructions",
+    kind: "text",
+    nullable: true,
+    max: 4000,
+    description: "guidance for Smart model routing; unset for the default ladder",
+  },
 ];
 
 export const repoConfigFields: ConfigField[] = [
@@ -399,7 +407,7 @@ export function configValueSchema(field: ConfigField) {
       break;
     case "text":
     case "prompt":
-      schema = z.string().max(100000);
+      schema = z.string().max(field.max ?? 100000);
       break;
     default:
       field.kind satisfies never;

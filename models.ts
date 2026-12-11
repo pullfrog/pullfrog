@@ -2121,6 +2121,16 @@ export function isAutoRouted(slug: string | null | undefined): boolean {
   return autoLadder(slug) !== undefined;
 }
 
+/**
+ * the provider a stored value names — a pin's own, or the ladder a Smart
+ * sentinel routes on. null for nothing stored, a managed Router tier, or the
+ * Router's own sentinel, none of which name a provider.
+ */
+export function modelProviderOf(slug: string | null): string | null {
+  if (slug === null || isAutoTier(slug) || slug === AUTO_ROUTER) return null;
+  return isAutoRouted(slug) ? slug.slice("auto/".length) : getModelProvider(slug);
+}
+
 /** any `auto/*` sentinel — a managed tier or the router — as opposed to a concrete pin */
 export function isAutoSlug(slug: string | null | undefined): boolean {
   return isAutoTier(slug) || isAutoRouted(slug);

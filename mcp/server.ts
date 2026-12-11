@@ -1,7 +1,6 @@
 // this must be imported first
 import "./arkConfig.ts";
 import { createServer } from "node:net";
-import { setTimeout as sleep } from "node:timers/promises";
 import { FastMCP, type Tool } from "fastmcp";
 import { type AgentId, hasSimilarIssues, pullfrogMcpName, type XrepoConfig } from "../external.ts";
 import type { Mode } from "../modes.ts";
@@ -54,7 +53,7 @@ import {
 import { SearchIssuesTool } from "./searchIssues.ts";
 import { SelectModeTool } from "./selectMode.ts";
 import { addTools, type PullfrogTool } from "./shared.ts";
-import { KillBackgroundTool, ShellTool } from "./shell.ts";
+import { KillBackgroundTool, killBackgroundProcesses, ShellTool } from "./shell.ts";
 import { SimilarIssuesTool } from "./similarIssues.ts";
 import { UploadFileTool } from "./upload.ts";
 import { CheckoutRepoTool, ListReposTool } from "./xrepo.ts";
@@ -339,25 +338,11 @@ async function selectMcpPort(ctx: ToolContext, tools: Tool<any, any>[]): Promise
   );
 }
 
-async function killBackgroundProcesses(toolState: ToolState): Promise<void> {
-  const backgroundProcesses = toolState.backgroundProcesses;
-  if (backgroundProcesses.size === 0) return;
-  for (const proc of backgroundProcesses.values()) {
-    try {
-      process.kill(-proc.pid, "SIGTERM");
-    } catch {
-      // already dead
-    }
-  }
-  await sleep(200);
-  for (const proc of backgroundProcesses.values()) {
-    try {
-      process.kill(-proc.pid, "SIGKILL");
-    } catch {
-      // already dead
-    }
-  }
-  backgroundProcesses.clear();
+async function killAllBackgroundProcesses(toolState: ToolState): Promise<void> {
+  const pids = [...toolState.backgroundProcesses.values()].map((proc) => proc.pid);
+  if (pids.length === 0) return;
+  await killBackgroundProcesses(pids);
+  toolState.backgroundProcesses.clear();
 }
 
 type McpHttpServerOptions = {
@@ -400,7 +385,7 @@ export async function startMcpHttpServer(
       if (disposed) return;
       disposed = true;
       closeBrowserDaemon(ctx.toolState);
-      await killBackgroundProcesses(ctx.toolState);
+      await killAllBackgroundProcesses(ctx.toolState);
       await startResult.server.stop();
       await askServer?.server.stop();
     },

@@ -2,7 +2,7 @@
 import { type ChildProcess, type StdioOptions, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { closeSync, existsSync, openSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { decode as toonDecode } from "@toon-format/toon";
@@ -366,6 +366,52 @@ export function shellCallOutput(result: string): string | undefined {
   return typeof decoded.output === "string" ? decoded.output : undefined;
 }
 
+/** `pid` and every live descendant, from /proc; just `pid` where there is none (macOS). */
+function processTree(pid: number): number[] {
+  let entries: string[];
+  try {
+    entries = readdirSync("/proc");
+  } catch {
+    return [pid];
+  }
+  const children = new Map<number, number[]>();
+  for (const entry of entries) {
+    if (!/^\d+$/.test(entry)) continue;
+    let stat: string;
+    try {
+      stat = readFileSync(`/proc/${entry}/stat`, "utf8");
+    } catch {
+      continue;
+    }
+    // `pid (comm) state ppid …`, where comm may hold spaces and parens
+    const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+    children.set(ppid, [...(children.get(ppid) ?? []), Number(entry)]);
+  }
+  const tree = [pid];
+  for (let i = 0; i < tree.length; i++) tree.push(...(children.get(tree[i] ?? -1) ?? []));
+  return tree;
+}
+
+/**
+ * stop background processes and everything they started. under `sudo-unshare` the command runs in
+ * a session `su` started beneath root's `sudo` and `unshare`, so a kill of the group the spawn leads
+ * never reaches it (measured in the docker mock); signalling the tree does, and ends `su`, the
+ * namespace's init, which tears the PID namespace down.
+ */
+export async function killBackgroundProcesses(pids: number[]): Promise<void> {
+  const targets = pids.flatMap((pid) => [-pid, ...processTree(pid)]);
+  for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+    for (const target of targets) {
+      try {
+        process.kill(target, signal);
+      } catch {
+        // already dead, or root's
+      }
+    }
+    if (signal === "SIGTERM") await sleep(200);
+  }
+}
+
 export const KillBackgroundParams = type({
   handle: type.string.describe("The handle of the background process to kill (e.g., bg-a1b2c3d4)"),
 });
@@ -385,17 +431,7 @@ export function KillBackgroundTool(ctx: ToolContext) {
         };
       }
 
-      try {
-        process.kill(-proc.pid, "SIGTERM");
-      } catch {
-        // already dead
-      }
-      await sleep(200);
-      try {
-        process.kill(-proc.pid, "SIGKILL");
-      } catch {
-        // already dead
-      }
+      await killBackgroundProcesses([proc.pid]);
 
       ctx.toolState.backgroundProcesses.delete(params.handle);
       return {

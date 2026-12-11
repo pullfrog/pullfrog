@@ -91,6 +91,7 @@ export {
   bundledProviders,
   installProviders,
   isOpenAICompatibleSetName,
+  modelProviderOf,
   OPENAI_COMPATIBLE_PROVIDER,
   openAICompatibleEnv,
   openAICompatibleSetAlias,

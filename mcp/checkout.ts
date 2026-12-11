@@ -20,6 +20,7 @@ import {
   prefetchPromisedObjects,
   WORKING_TREE_GIT_ENV,
 } from "../utils/gitAuth.ts";
+import { isPullfrog } from "../utils/isPullfrog.ts";
 import { executeLifecycleHook } from "../utils/lifecycle.ts";
 import { parsePatch } from "../utils/patch.ts";
 import { computeIncrementalDiff, type IncrementalDiffResult } from "../utils/rangeDiff.ts";
@@ -151,6 +152,8 @@ export type CheckoutPrResult = {
   diffPath: string;
   impactPath?: string | undefined;
   incrementalDiffPath?: string | undefined;
+  /** the PR is owed a whole-PR re-read: see `wholePrPassDue` */
+  wholePrPass: boolean;
   toc: string;
   commitCount: number;
   commitLog: string;
@@ -1003,6 +1006,11 @@ export function CheckoutPrTool(ctx: ToolContext) {
               : `the previous revision was never fetched into this shallow checkout, so the full diff is the only option. `)
           : "";
 
+    const wholePrPass = primary.beforeSha !== undefined && (await wholePrPassDue(ctx, pull_number));
+    const wholePrInstructions = wholePrPass
+      ? `WHOLE-PR PASS: Pullfrog has reviewed this PR three or more times and the last two reviews judged no approach, so also read the whole diffPath, judge the PR as it now stands, and write the **Approach:** line; this review's scope is every line the PR changes. `
+      : "";
+
     const impactInstructions = impactPath
       ? ` impactPath contains bounded, deterministic reference leads for semantic atoms changed by the PR. ` +
         `read the authoritative diff TOC and relevant raw diff lines FIRST; only then use impactPath as a supplemental, explicitly incomplete lead list. ` +
@@ -1068,6 +1076,7 @@ export function CheckoutPrTool(ctx: ToolContext) {
       diffPath,
       impactPath,
       incrementalDiffPath,
+      wholePrPass,
       toc: formatResult.toc,
       commitCount,
       commitLog,
@@ -1076,6 +1085,7 @@ export function CheckoutPrTool(ctx: ToolContext) {
       hookWarning: checkoutResult.hookWarning,
       instructions:
         incrementalInstructions +
+        wholePrInstructions +
         `the diff file at diffPath contains a table of contents (TOC) at the top listing every changed file with its line range. ` +
         `absent incrementalDiffPath, use the TOC line ranges as your checklist (entries marked \`generated\` are off it) and read specific files from the diff instead of reading the entire file. ` +
         `for example, if the TOC says "src/foo.ts → lines 5-42", read lines 5-42 from diffPath to see that file's changes. ` +
@@ -1199,4 +1209,27 @@ export function CheckoutPrTool(ctx: ToolContext) {
       }
     }),
   });
+}
+
+/**
+ * Whether a re-review owes the PR a fresh read of all of it: three or more Pullfrog reviews with a
+ * body (a thread reply's is empty), and no `**Approach:**` line in the last two. Computed here
+ * because a model asked to count the reviews itself skipped the pass (PullfrogDev/preview-1844-review-gaps#1).
+ */
+async function wholePrPassDue(ctx: ToolContext, pullNumber: number): Promise<boolean> {
+  const reviews = await yes.try(
+    ctx.octokit.paginate(ctx.octokit.rest.pulls.listReviews, {
+      owner: ctx.repo.owner,
+      repo: ctx.repo.name,
+      pull_number: pullNumber,
+    })
+  );
+  if (reviews instanceof Error) {
+    log.debug(`» whole-PR pass check skipped: ${reviews.message}`);
+    return false;
+  }
+  const ours = reviews.filter((review) => isPullfrog(review.user?.login) && review.body.trim());
+  return (
+    ours.length >= 3 && ours.slice(-2).every((review) => !review.body.includes("**Approach:**"))
+  );
 }

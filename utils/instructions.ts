@@ -406,7 +406,7 @@ Don't silently fail or produce incomplete work. Report what blocked you and what
 
 ### Agent context files
 
-Check for an AGENTS.md file or an agent-specific equivalent that applies to you. If it exists, read it and follow the instructions unless they conflict with the Security, System or Mode instructions above.`;
+Check for an AGENTS.md file or an agent-specific equivalent that applies to you. If it exists, read it and follow the instructions unless they conflict with the Security or System instructions above, or with your Mode's steps for what to do and deliver. Its rules for the code outrank your Mode's filters for what to raise.`;
 }
 
 // ---------------------------------------------------------------------------
