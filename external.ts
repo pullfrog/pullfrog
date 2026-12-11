@@ -445,6 +445,8 @@ export interface PayloadRouting {
   rationale: string;
   /** the model the run takes, which the maintainers' guidance may name off the ladder; forwarded as `?model=` */
   model?: string | undefined;
+  /** the effort position the decision gives the run; it reaches a repo inheriting the org's Smart setting below the workflow `effort:` input */
+  effort?: EffortPosition | undefined;
 }
 
 export type RouterSource = "jev" | "scorer" | "heuristic" | "fixed";

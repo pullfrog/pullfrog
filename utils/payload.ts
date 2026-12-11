@@ -53,6 +53,7 @@ export const JsonPayload = type({
     source: "'jev' | 'scorer' | 'heuristic' | 'fixed'",
     rationale: "string",
     "model?": "string | undefined",
+    "effort?": "number | undefined",
   }).or("undefined"),
   "effort?": "number | string | undefined",
   "debug?": "boolean | undefined",
@@ -342,8 +343,14 @@ export function resolvePayload(
   // same precedence as model. carried as a POSITION on [0,1] rather than a rung
   // name, so it stays meaningful if the model changes underneath it. an
   // unparseable value is dropped rather than guessed — unset means the harness
-  // applies the model's own default.
-  const rawEffort = jsonPayload?.effort ?? inputs.effort ?? repoSettings.effort ?? undefined;
+  // applies the model's own default. a routed effort sits below the workflow
+  // input, as the routed model does on a repo inheriting the org's Smart setting.
+  const rawEffort =
+    jsonPayload?.effort ??
+    inputs.effort ??
+    jsonPayload?.routing?.effort ??
+    repoSettings.effort ??
+    undefined;
   const effort = rawEffort === undefined ? undefined : parseEffortPosition(String(rawEffort));
 
   // `--debug` (or the `debug` input) raises this run's logging. routed through
