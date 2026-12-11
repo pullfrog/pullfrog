@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import { confineGit } from "./pathSandbox.ts";
 import { buildSandboxedCommand, getSandboxMethod, spawnGitSandboxedSync } from "./sandbox.ts";
 import { type EnvMode, resolveEnv } from "./secrets.ts";
-import { SpawnTimeoutError, spawn } from "./subprocess.ts";
+import { exitStatus, SpawnTimeoutError, spawn } from "./subprocess.ts";
 
 interface ShellOptions {
   cwd?: string;
@@ -172,7 +172,13 @@ function settle(params: {
   cmd: string;
   args: string[];
   options: ShellOptions | undefined;
-  result: { status: number | null; stdout?: string; stderr?: string; error?: Error };
+  result: {
+    status: number | null;
+    signal?: NodeJS.Signals | null;
+    stdout?: string;
+    stderr?: string;
+    error?: Error;
+  };
 }): string {
   const cmd = params.cmd;
   const args = params.args;
@@ -214,7 +220,7 @@ function settle(params: {
     }
 
     const errorResult = {
-      status: result.status ?? -1,
+      status: exitStatus(result.status, result.signal ?? null) ?? -1,
       stdout,
       stderr,
     };

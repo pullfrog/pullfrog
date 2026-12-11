@@ -18,7 +18,7 @@ import {
   getUsernsProbeError,
 } from "../utils/sandbox.ts";
 import { resolveEnv } from "../utils/secrets.ts";
-import { DEFAULT_MAX_RETAINED_BYTES, TailBuffer } from "../utils/subprocess.ts";
+import { DEFAULT_MAX_RETAINED_BYTES, exitStatus, TailBuffer } from "../utils/subprocess.ts";
 import type { ToolContext } from "./server.ts";
 import { execute, tool } from "./shared.ts";
 
@@ -189,20 +189,22 @@ export async function runSandboxed(params: {
     }
   }, params.timeout);
 
-  const exitCode = await new Promise<number | null>((resolve) => {
-    const done = (code: number | null) => {
-      exited = true;
-      clearTimeout(timeoutId);
-      resolve(code);
-    };
-    proc.on("exit", done);
-    // surface the spawn failure itself — without it an absent binary (ENOENT on
-    // a self-hosted runner without `gh`) is indistinguishable from a timeout.
-    proc.on("error", (err: Error) => {
-      spawnError = err.message;
-      done(null);
-    });
-  });
+  const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+    (resolve) => {
+      const done = (code: number | null, signal: NodeJS.Signals | null) => {
+        exited = true;
+        clearTimeout(timeoutId);
+        resolve({ code, signal });
+      };
+      proc.on("exit", done);
+      // surface the spawn failure itself — without it an absent binary (ENOENT on
+      // a self-hosted runner without `gh`) is indistinguishable from a timeout.
+      proc.on("error", (err: Error) => {
+        spawnError = err.message;
+        done(null, null);
+      });
+    }
+  );
 
   // `exit` fires when the direct `bash -c` child dies, but the stdout/stderr
   // pipes stay open as long as any self-daemonized descendant still holds the
@@ -222,10 +224,16 @@ export async function runSandboxed(params: {
     output = output
       ? `${output}\n[timed out after ${params.timeout}ms]`
       : `[timed out after ${params.timeout}ms]`;
+  // our own timeout kill is reported as 124 above, not as the signal it sent
+  const killedBy = timedOut ? null : exit.signal;
+  if (killedBy)
+    output = output
+      ? `${output}\n[killed by signal ${killedBy}]`
+      : `[killed by signal ${killedBy}]`;
 
   return {
     output: output.trim(),
-    exitCode: exitCode ?? (timedOut ? 124 : -1),
+    exitCode: exitStatus(exit.code, killedBy) ?? (timedOut ? 124 : -1),
     timedOut,
   };
 }

@@ -6,6 +6,7 @@ import { main } from "../main.ts";
 import { runOAuthWriteback } from "../utils/oauthWriteback.ts";
 import { maskSecret, saveSecretState, setSecretOutput } from "../utils/secretCommands.ts";
 import { removeAbandonedTempDirectory } from "../utils/setup.ts";
+import { exitStatus } from "../utils/subprocess.ts";
 import { acquireInstallationToken, revokeInstallationToken } from "../utils/token.ts";
 
 // GitHub Actions runs the action entry point with the node24 binary specified
@@ -43,7 +44,7 @@ async function rerunOnBootstrapNode(args: string[]): Promise<void> {
     process.on(signal, () => child.kill(signal));
   }
   process.exitCode = await new Promise<number>((resolve) =>
-    child.on("exit", (code) => resolve(code ?? 1))
+    child.on("exit", (code, signal) => resolve(exitStatus(code, signal) ?? 1))
   );
 }
 

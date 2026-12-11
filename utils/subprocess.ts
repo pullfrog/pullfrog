@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn as nodeSpawn } from "node:child_process";
+import { constants } from "node:os";
 import { performance } from "node:perf_hooks";
 import { DEFAULT_ACTIVITY_CHECK_INTERVAL_MS, DEFAULT_ACTIVITY_TIMEOUT_MS } from "./activity.ts";
 import { log } from "./cli.ts";
@@ -187,6 +188,14 @@ export class TailBuffer {
     const mib = (this.truncatedBytes / 1024 / 1024).toFixed(1);
     return `... [${mib} MiB truncated by retain:tail cap] ...\n${this.buffer}`;
   }
+}
+
+/** the `$?` a shell reports for a child node saw end as `(code, signal)`: 128 + the signal's
+ * number when a signal killed it, as a namespace-sandboxed command already reads through its
+ * wrapper shell. null only when the child never ran. */
+export function exitStatus(code: number | null, signal: NodeJS.Signals | null): number | null {
+  if (code !== null || signal === null) return code;
+  return 128 + constants.signals[signal];
 }
 
 export interface SpawnResult {
@@ -404,12 +413,11 @@ export async function spawn(options: SpawnOptions): Promise<SpawnResult> {
       // `exitCode || 0` coerced null to 0 and lifecycle hooks silently
       // appeared to succeed when they'd actually been killed — caller
       // checked `result.exitCode !== 0` and moved on.
-      let resolvedExitCode = exitCode ?? 0;
+      const resolvedExitCode = exitStatus(exitCode, signal) ?? 0;
       let resolvedStderr = stderrBuffer?.toString() ?? "";
       if (exitCode === null && signal) {
         const killMsg = `[spawn] ${options.cmd}: killed by signal ${signal}`;
         resolvedStderr = resolvedStderr ? `${resolvedStderr}\n${killMsg}` : killMsg;
-        resolvedExitCode = 1;
       }
 
       resolve({

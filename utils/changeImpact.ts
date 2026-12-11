@@ -7,6 +7,7 @@ import { log } from "./cli.ts";
 import { trustedGit } from "./gitAuth.ts";
 import { parsePatch } from "./patch.ts";
 import { resolveEnv } from "./secrets.ts";
+import { exitStatus } from "./subprocess.ts";
 
 type PullFile = RestEndpointMethodTypes["pulls"]["listFiles"]["response"]["data"][number];
 
@@ -390,7 +391,7 @@ async function lookupReferences(params: LookupReferencesParams) {
       spawnError = error.cause instanceof Error ? error.cause.message : error.message;
       resolve(null);
     });
-    child.once("close", resolve);
+    child.once("close", (code, signal) => resolve(exitStatus(code, signal)));
   });
 
   if (spawnError || (status !== 0 && status !== 1)) {
