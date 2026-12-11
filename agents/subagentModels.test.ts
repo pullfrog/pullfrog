@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { resolveCliModel } from "../models.ts";
 import { deriveSubagentModels } from "./subagentModels.ts";
 
 describe("deriveSubagentModels", () => {
@@ -39,11 +40,11 @@ describe("deriveSubagentModels", () => {
   });
 
   describe("openai family", () => {
-    it.each(["openai", "opencode", "openrouter/openai", "vercel/openai"])(
+    it.each(["openai", "opencode", "openrouter", "vercel"])(
       "Astra uses Sol on the same route (%s)",
-      (route) => {
-        expect(deriveSubagentModels(`${route}/gpt-6.2-astra`)).toEqual({
-          reviewer: `${route}/gpt-6.2-sol`,
+      (provider) => {
+        expect(deriveSubagentModels(resolveCliModel(`${provider}/gpt-astra`))).toEqual({
+          reviewer: resolveCliModel(`${provider}/gpt-sol`),
         });
       }
     );

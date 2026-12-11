@@ -189,7 +189,7 @@ export const bundledProviders = {
       // / GPT Mini tiering and are carried below as deprecated aliases.
       "gpt-astra": {
         displayName: "GPT Astra",
-        resolve: "openai/gpt-6.2-astra",
+        resolve: "openai/gpt-6.3-astra",
         effort: ["low", "medium", "high", "xhigh", "max"],
         openRouterResolve: "openrouter/openai/gpt-6.2-astra",
         subagentModel: "gpt-sol",
@@ -691,7 +691,7 @@ export const bundledProviders = {
       },
       "gpt-astra": {
         displayName: "GPT Astra",
-        resolve: "opencode/gpt-6.2-astra",
+        resolve: "opencode/gpt-6.3-astra",
         effort: ["low", "medium", "high", "xhigh", "max"],
         openRouterResolve: "openrouter/openai/gpt-6.2-astra",
         subagentModel: "gpt-sol",

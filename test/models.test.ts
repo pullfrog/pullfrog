@@ -19,11 +19,11 @@ describe("GPT Astra routing and effort", () => {
     ["openrouter", "openrouter/openai"],
     ["vercel", "vercel/openai"],
   ])("resolves %s without offering disabled reasoning", (provider, route) => {
+    // no version: routes bump on their own catalogs' schedules, and a shared pin blocks the bump cron
     const slug = `${provider}/gpt-astra`;
-    expect(resolveCliModel(slug)).toBe(`${route}/gpt-6.2-astra`);
-    expect(resolveOpenRouterModel(slug)).toBe(
-      provider === "vercel" ? undefined : "openrouter/openai/gpt-6.2-astra"
-    );
+    expect(resolveCliModel(slug)).toMatch(new RegExp(`^${route}/gpt-[\\d.]+-astra$`));
+    if (provider === "vercel") expect(resolveOpenRouterModel(slug)).toBeUndefined();
+    else expect(resolveOpenRouterModel(slug)).toMatch(/^openrouter\/openai\/gpt-[\d.]+-astra$/);
     for (const useOpenRouter of [false, true]) {
       expect(resolveModelRung({ slug, useOpenRouter, position: 0 })).toBe("low");
       expect(resolveModelRung({ slug, useOpenRouter, position: 1 })).toBe("max");
