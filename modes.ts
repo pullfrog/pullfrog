@@ -25,11 +25,11 @@ The body has at most three parts, in this order:
 2. **Cross-cutting issue sections** (zero or more) — one \`### {P0|P1} {what's wrong, not what to do}\` heading per concern.
 3. **Non-blocking** (only with P2 findings) — a \`### Non-blocking\` heading over one bullet per P2, most likely to matter first: \`- **{what's wrong}.** {its trigger and effect, with a permalink}\`.
 
-**Severity.** Rate every finding by how it is reached in normal use, not by how bad it would be:
+**Severity.** Rate every finding by how it is reached, not by how bad it would be:
 
 - **P0**: normal use loses data, exposes it to the wrong user, moves money wrongly, or breaks the product for everyone.
-- **P1**: a bug users or operators hit in normal use.
-- **P2**: everything else worth fixing, including any failure that needs a rare trigger (two writes in the same moment, a provider outage, a malformed request, a deploy mid-request), however bad the outcome. The exception is a security hole that anyone the code admits can trigger on purpose (a missing authorization check, an injection, a URL or path the caller controls): rate it by what it grants. Dev, CI and tooling code is at most P1.
+- **P1**: a bug the change's main path hits: its default setup, the case it was written for, or an everyday user or operator action.
+- **P2**: everything else worth fixing, however bad the outcome: any failure that needs a particular trigger (a boundary value, a timezone or DST change, an unusual order of actions, concurrent writes or load, a non-default setting, a provider outage, a malformed request, a deploy mid-request), and stale state the next refresh or retry corrects. The exception is a security hole that anyone the code admits can trigger on purpose (a missing authorization check, an injection, a URL or path the caller controls): rate it by what it grants. Dev, CI and tooling code is at most P1.
 
 **Placement follows severity, not fix size.** A P0 or P1 that anchors to a changed line goes inline (the \`comments\` parameter), opening with its tag (\`**P1** …\`), however small the fix. A \`### \` section is for a P0 or P1 with **no line to anchor to** — *absence* (something the diff should have done but didn't), *sequencing* (rollout / deletion / migration order), *design decisions only the human can make*, or *scope questions the diff raises but doesn't address*. An objection to the approach or the PR's premise is always a \`### \` section, and comes first. A P2 never goes inline; the Non-blocking list holds every one. With no findings, the body is just the preamble + metadata.
 
