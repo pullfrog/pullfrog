@@ -11,7 +11,7 @@ export const CODEX_SUBAGENT_REFUSAL =
 /**
  * Whether a call came from codex's root thread. codex writes `x-codex-turn-metadata` into every
  * MCP call's `_meta` itself, and a spawned thread's carries `parent_thread_id` and
- * `thread_source: "subagent"` (probed on 0.169.1). a call without it fails closed.
+ * `thread_source: "subagent"` (probed on 0.169.1 and 0.177.3). a call without it fails closed.
  */
 function fromRootThread(request: RawRequest): boolean {
   const turn = request.params?._meta?.["x-codex-turn-metadata"];

@@ -46,7 +46,12 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
-import type { McpToolCallItem, ThreadEvent, ThreadItem } from "@openai/codex-sdk";
+import type {
+  McpToolCallItem,
+  ModelReasoningEffort,
+  ThreadEvent,
+  ThreadItem,
+} from "@openai/codex-sdk";
 import * as yes from "yes";
 import { codexSandboxMode, pullfrogMcpName } from "../external.ts";
 import { shellCallOutput } from "../mcp/shell.ts";
@@ -311,12 +316,21 @@ function securityOverrideFlags(params: {
 }
 
 /**
- * levels `model_reasoning_effort` accepts, verbatim from the pinned CLI's
- * `ModelReasoningEffort` (codex-sdk 0.147.0). rungs come from models.dev, a
- * different source, so the two are free to drift — anything outside this set is
- * dropped rather than sent. REVALIDATE ON EVERY codex BUMP.
+ * levels `model_reasoning_effort` accepts: exactly the pinned SDK's `ModelReasoningEffort`, so a
+ * codex bump that adds or drops one fails typecheck. rungs come from models.dev, a different
+ * source, so anything outside this set is dropped rather than sent. a hand-kept copy stopped at
+ * `xhigh` from 0.147.0 to 0.169.1, so a `max` run sent nothing and codex ran at its default `low`.
  */
-const CODEX_EFFORTS: readonly string[] = ["minimal", "low", "medium", "high", "xhigh"];
+const CODEX_EFFORTS: readonly string[] = Object.keys({
+  minimal: true,
+  low: true,
+  medium: true,
+  high: true,
+  xhigh: true,
+  max: true,
+  ultra: true,
+  persistent: true,
+} satisfies Record<ModelReasoningEffort, true>);
 
 /**
  * The bare model id to pin, or undefined to let codex pick its own default.
