@@ -150,6 +150,10 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   // headers (no separator between "rate" and "limit") which routinely
   // appear in dumped 401 / 4xx error JSON.
   { regex: /\brate[_ ]limit/i, label: "rate limited" },
+  // any other capped window that says it resets, such as an OpenAI-compatible relay's plan (#1842):
+  // `Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-13 03:18:49`. after the rate
+  // limits, since a per-minute one can say its limit resets too.
+  { regex: /\byour limit will reset\b/i, label: PROVIDER_USAGE_LIMIT_LABEL },
   { regex: /\bRESOURCE_EXHAUSTED\b/, label: "quota exhausted" },
   // Google gRPC `INTERNAL` status. word-boundary anchors reject
   // `INTERNAL_SERVER_ERROR` (HTTP 500 message that may appear in unrelated

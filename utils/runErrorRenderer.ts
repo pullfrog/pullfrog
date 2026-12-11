@@ -342,8 +342,11 @@ function formatProviderUsageLimit(ctx: RenderContext): string {
   const tryAgainAt = /try again at (\d{1,2}:\d{2}\s*[AP]M)/i.exec(ctx.errorMessage)?.[1];
   // opencode's Go cap: `It will reset in 4 days.`
   // and since #1759: `usage limit reached (monthly, resets in 4h 34m)`.
-  const resetIn = /(?:It will reset|resets) in ([^.)]+)/i.exec(ctx.errorMessage)?.[1];
-  const said = tryAgainAt ? `to try again at ${tryAgainAt}` : resetIn && `it resets in ${resetIn}`;
+  // a relay's capped plan names a time in its own clock: `Your limit will reset at 2026-12-13 03:18:49` (#1842).
+  const reset = /(?:will reset|resets) (in|at) ([^.()]+)/i.exec(ctx.errorMessage);
+  const said = tryAgainAt
+    ? `to try again at ${tryAgainAt}`
+    : reset && `it resets ${reset[1]} ${reset[2]?.trim()}`;
   const resets = said ? `${ctx.account.name ?? "The provider"} says ${said}. ` : "";
   return renderFailure({
     headline: `Your ${ctx.account.phrase} has hit its usage limit.`,
