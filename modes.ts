@@ -87,6 +87,7 @@ export function computeModes(params: {
   agentId: AgentId;
   signedCommits?: boolean;
   botLogin?: string;
+  codexSubagents?: boolean;
 }): Mode[] {
   const agentId = params.agentId;
   const signedCommits = params.signedCommits ?? false;
@@ -105,10 +106,26 @@ export function computeModes(params: {
   const finalizeStep = signedCommits
     ? `confirm a clean working tree (\`git status\`) — your \`${t("commit_changes")}\` calls already landed the work on the remote`
     : `confirm a clean working tree, then push via \`${t("push_branch")}\``;
-  // codex runs with subagents off (action/agents/codex.ts), so it gets no dispatch steps to follow.
-  const subagents = agentId !== "codex";
+  // codex runs with subagents off unless the `codex-subagents` rollout drew it (action/agents/codex.ts)
+  const subagents = agentId !== "codex" || (params.codexSubagents ?? false);
+  // codex spawns by `spawn_agent`, whose default `fork_turns: "all"` hands the child this whole context
+  const spawn =
+    agentId === "codex"
+      ? ` (\`spawn_agent\` with \`agent_type: "${REVIEWER_AGENT_NAME}"\` and \`fork_turns: "none"\`)`
+      : "";
+  const dispatchCall = agentId === "codex" ? "`spawn_agent` call" : "Task tool_use block";
+  const labelField = agentId === "codex" ? "`task_name`" : "Task `description`";
+  // the codex harness sees a child only as its spawn call, so its labels name nothing in the log
+  const labelReason =
+    agentId === "codex"
+      ? "."
+      : " — the harness reads this field to label the subagent's log lines so parallel runs can be told apart. without it, every subagent shows up as `subagent#N`.";
+  const incrementalLabelReason =
+    agentId === "codex"
+      ? "."
+      : " — the harness reads this field to label log lines so parallel runs can be told apart.";
   const selfReviewStep = subagents
-    ? `5. **self-review**: unless the diff has no behavioral surface at all — docs, comments, whitespace, import reordering, lockfile or generated-code regeneration, a mechanical rename, a trusted dep patch bump — dispatch the \`${REVIEWER_AGENT_NAME}\` subagent to review it with fresh eyes against YOUR TASK. Line count is not the signal: a one-line change to auth, money, SQL, a comparison operator, a redirect, or a config default earns a pass. When in doubt, run it — a false-positive dispatch costs cents, a missed bug costs much more.
+    ? `5. **self-review**: unless the diff has no behavioral surface at all — docs, comments, whitespace, import reordering, lockfile or generated-code regeneration, a mechanical rename, a trusted dep patch bump — dispatch the \`${REVIEWER_AGENT_NAME}\` subagent${spawn} to review it with fresh eyes against YOUR TASK. Line count is not the signal: a one-line change to auth, money, SQL, a comparison operator, a redirect, or a config default earns a pass. When in doubt, run it — a false-positive dispatch costs cents, a missed bug costs much more.
 
    Before dispatching, make \`origin/<base>\` available: \`git fetch --no-tags --deepen=1000 origin <base>:refs/remotes/origin/<base>\`. The explicit destination refspec is required — a shallow single-branch checkout otherwise only updates \`FETCH_HEAD\` and never creates the tracking ref. The reviewer is read-only by contract, so fetching is your job.
 
@@ -119,7 +136,7 @@ export function computeModes(params: {
    Treat what comes back as hypotheses, not directives: verify each against the code before applying, and reject findings that would add ceremony without correctness — defensive checks for cases that cannot happen, single-use abstractions, comments restating code, tautological tests. After applying what you accept, re-read your own diff and revert anything that turned out to be bloat. Then ${commitStep}.`
     : `5. **self-review**: unless the diff has no behavioral surface at all — docs, comments, whitespace, import reordering, lockfile or generated-code regeneration, a mechanical rename, a trusted dep patch bump — review your own uncommitted diff against YOUR TASK as a reviewer who did not write it: re-read every hunk, check the callers and tests of what it changes, and ask what it should have done but didn't. Fix what is real, then re-read the diff and revert anything that turned out to be bloat. Then ${commitStep}.`;
   const reviewSpecialistSteps = subagents
-    ? `5. **specialist decision**: after reading the complete diff, name the questions you still cannot answer confidently yourself, and dispatch one \`${REVIEWER_AGENT_NAME}\` specialist per question. a question qualifies only when a specialist could return evidence that **changes your disposition** on the PR — generic requests for another look, extra confidence, or polish do not. most reviews need zero or one; some need several.
+    ? `5. **specialist decision**: after reading the complete diff, name the questions you still cannot answer confidently yourself, and dispatch one \`${REVIEWER_AGENT_NAME}\` specialist${spawn} per question. a question qualifies only when a specialist could return evidence that **changes your disposition** on the PR — generic requests for another look, extra confidence, or polish do not. most reviews need zero or one; some need several.
 
    **There is NO one-specialist cap or fixed maximum.** cover every orthogonal question that remains; do not collapse several real questions into one broad prompt just to reduce the count. there is no file-count, line-count, or budget threshold either — diff size is not a proxy for review uncertainty.
 
@@ -127,12 +144,12 @@ export function computeModes(params: {
 
    you remain the synthesizer: reading the complete raw diff, investigating surrounding code, validating every returned finding, and writing the review are yours. specialist reads supplement that work; they never satisfy your own coverage obligation.
 
-6. **dispatch specialists (only if step 5 found unresolved questions)**: for 2+ questions, emit every Task tool_use block **IN A SINGLE ASSISTANT TURN** before reading any result, so the investigations run in parallel rather than serially. your own \`read\` / \`grep\` / \`webfetch\` calls can ride in that same turn at zero extra wall time.
+6. **dispatch specialists (only if step 5 found unresolved questions)**: for 2+ questions, emit every ${dispatchCall} **IN A SINGLE ASSISTANT TURN** before reading any result, so the investigations run in parallel rather than serially. your own \`read\` / \`grep\` / \`webfetch\` calls can ride in that same turn at zero extra wall time.
 
    if a specialist errors out or returns nothing usable, retry it once. if it still fails, resolve the question yourself; if it remains disposition-changing and unresolved, surface the limitation and do not approve. each dispatch carries:
    - **the absolute \`diffPath\` (and \`incrementalDiffPath\` if available) from step 2's \`${t("checkout_pr")}\` return, named verbatim in the dispatch prompt** (e.g. \`diffPath: /tmp/pullfrog-XXXX/pr-NNN-SHA.diff\`). the reviewer's baked-in system prompt selects its FIRST action on this token — paraphrasing ("review the diff", "look at this PR") sends it down a \`git diff origin/<base>\` fallback that fails on shallow GHA checkouts. it \`read\`s those files for scope and must NOT re-derive the diff itself; reading and codebase exploration are still its job.
    - **exactly one falsifiable question with explicit scope boundaries** — ask for evidence that supports or refutes it, never a broad "review for X, Y, and Z" prompt.
-   - **a Task \`description\` set to a short hypothesis label** (e.g. \`"webhook-replay"\`, \`"billing-rounding"\`) — the harness reads this field to label the subagent's log lines so parallel runs can be told apart. without it, every subagent shows up as \`subagent#N\`.
+   - **a ${labelField} set to a short hypothesis label** (e.g. \`"webhook-replay"\`, \`"billing-rounding"\`)${labelReason}
    - if the question touches third-party API, SDK, or framework contracts, instruct the subagent to verify load-bearing claims via web search and quote source URLs rather than trust training data. action runs are non-interactive — nobody is in the loop to catch "I'm pretty sure Stripe does X."
    - ask for findings with file paths and NEW line numbers from the diff so you can validate and anchor them.
 
@@ -141,7 +158,7 @@ export function computeModes(params: {
 
 6. **resolve them yourself**: this harness has no subagents. answer each question from the code — callers, tests, the contracts it relies on, and web search for third-party ones. if one stays unresolved and would change your disposition, surface the limitation and do not approve.`;
   const incrementalSpecialistSteps = subagents
-    ? `6. **specialist decision**: after covering the delta, name the questions about the new changes that you still cannot answer confidently yourself, and dispatch one \`${REVIEWER_AGENT_NAME}\` specialist per question. a question qualifies only when a specialist could return evidence that **changes your disposition** on the PR — generic requests for another look, extra confidence, or polish do not. most incremental reviews need zero or one, especially thread-reply re-reviews; some need several.
+    ? `6. **specialist decision**: after covering the delta, name the questions about the new changes that you still cannot answer confidently yourself, and dispatch one \`${REVIEWER_AGENT_NAME}\` specialist${spawn} per question. a question qualifies only when a specialist could return evidence that **changes your disposition** on the PR — generic requests for another look, extra confidence, or polish do not. most incremental reviews need zero or one, especially thread-reply re-reviews; some need several.
 
    **There is NO one-specialist cap or fixed maximum.** cover every orthogonal question that remains; do not collapse several real questions into one broad prompt just to reduce the count. there is no file-count, line-count, or budget threshold either — diff size is not a proxy for review uncertainty.
 
@@ -149,12 +166,12 @@ export function computeModes(params: {
 
    you remain the synthesizer: reading the delta and the context it needs, investigating surrounding code, validating every returned finding, and writing the review are yours. specialist reads supplement that work; they never satisfy your own coverage obligation.
 
-7. **dispatch specialists (only if step 6 found unresolved questions)**: for 2+ questions, emit every Task tool_use block **IN A SINGLE ASSISTANT TURN** before reading any result, so the investigations run in parallel rather than serially. your own \`read\` / \`grep\` / \`webfetch\` calls can ride in that same turn.
+7. **dispatch specialists (only if step 6 found unresolved questions)**: for 2+ questions, emit every ${dispatchCall} **IN A SINGLE ASSISTANT TURN** before reading any result, so the investigations run in parallel rather than serially. your own \`read\` / \`grep\` / \`webfetch\` calls can ride in that same turn.
 
    if a specialist errors out or returns nothing usable, retry it once. if it still fails, resolve the question yourself; if it remains disposition-changing and unresolved, surface the limitation and do not approve. each dispatch carries:
    - **the absolute diff path(s) from step 2's \`${t("checkout_pr")}\` return, named verbatim in the dispatch prompt.** when \`incrementalDiffPath\` is present, name BOTH (\`incrementalDiffPath: /tmp/.../pr-NNN-SHA-incremental.diff\` then \`diffPath: /tmp/.../pr-NNN-SHA.diff\`) — the reviewer's baked-in prompt reads incremental first and uses full for context; when only \`diffPath\` exists, name it alone. it \`read\`s those files and must NOT re-derive the diff itself; paraphrasing ("review the new commits") sends it down a \`git diff\` fallback that fails on shallow GHA checkouts. do NOT tell them to skip pre-existing issues — that suppresses regressions the new commits amplified; the "issues must be NEW" filter lives at aggregation time (step 8), not in the subagent prompt.
    - **exactly one falsifiable question with explicit scope boundaries** — ask for evidence that supports or refutes it, never a broad "review for X, Y, and Z" prompt.
-   - **a Task \`description\` set to a short hypothesis label** — the harness reads this field to label log lines so parallel runs can be told apart.
+   - **a ${labelField} set to a short hypothesis label**${incrementalLabelReason}
    - if the question touches third-party API, SDK, or framework contracts, instruct the subagent to verify load-bearing claims via web search and quote source URLs.
    - ask for findings with file paths and NEW line numbers from the full PR diff so you can validate and anchor them.
 

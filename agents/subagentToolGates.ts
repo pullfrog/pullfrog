@@ -23,6 +23,8 @@
  * The gate is enforced at two pre-tool hooks, each fed this derived list:
  *   - opencode: `tool.execute.before` (action/agents/opencodePlugin.ts)
  *   - claude:   `PreToolUse` settings hook (action/agents/claudePretoolGate.ts)
+ * and for codex, whose hooks stay off, by the MCP server itself from the same
+ * `mutates` flag (action/mcp/codexSubagentGate.ts).
  * Names are the canonical bare form (the FastMCP tool `name`). Each runtime
  * presents them with a different prefix (`mcp__pullfrog__<name>` for claude,
  * `pullfrog_<name>` for opencode); the hooks strip the prefix before comparing.

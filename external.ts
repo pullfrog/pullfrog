@@ -452,7 +452,13 @@ export interface PayloadRouting {
 export type RouterSource = "jev" | "scorer" | "heuristic" | "fixed";
 
 /** a rollout the server can assign a run to (`utils/rollouts.ts`). see wiki/rollouts.md. */
-export type Rollout = "opencode-v2" | "opencode-v1" | "codenav" | "no-learnings" | "no-codex";
+export type Rollout =
+  | "opencode-v2"
+  | "opencode-v1"
+  | "codenav"
+  | "no-learnings"
+  | "no-codex"
+  | "codex-subagents";
 
 // writeable payload type for building payloads
 export interface WriteablePayload {

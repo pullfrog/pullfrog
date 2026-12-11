@@ -26,7 +26,7 @@ import { readCustomHeaders } from "../utils/normalizeEnv.ts";
 import { getAuthorizedModels, getByokModels } from "../utils/openCodeModels.ts";
 import { getDevDependencyVersion } from "../utils/version.ts";
 import { opencodeGeneration } from "./opencodeGeneration.ts";
-import { REVIEWER_AGENT_NAME, REVIEWER_SYSTEM_PROMPT } from "./reviewer.ts";
+import { REVIEWER_AGENT_NAME, REVIEWER_DESCRIPTION, REVIEWER_SYSTEM_PROMPT } from "./reviewer.ts";
 import { deriveSubagentModels } from "./subagentModels.ts";
 
 // ── config ─────────────────────────────────────────────────────────────────────
@@ -327,9 +327,7 @@ export function buildReviewerAgentConfig(
   const overrides = deriveSubagentModels(orchestratorModel);
   return {
     [REVIEWER_AGENT_NAME]: {
-      description:
-        "Read-only review subagent for lens-based code review (correctness, security, billing-subsystem, etc.). " +
-        "Reads only — no writes, no state-changing shell or MCP calls, no nested subagent dispatch.",
+      description: REVIEWER_DESCRIPTION,
       mode: "subagent",
       prompt: REVIEWER_SYSTEM_PROMPT,
       ...(overrides.reviewer !== undefined ? { model: overrides.reviewer } : {}),

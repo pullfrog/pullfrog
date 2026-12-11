@@ -31,6 +31,11 @@
 
 export const REVIEWER_AGENT_NAME = "reviewfrog";
 
+/** the one-line role every harness registers the reviewer under */
+export const REVIEWER_DESCRIPTION =
+  "Read-only review subagent for lens-based code review (correctness, security, billing-subsystem, etc.). " +
+  "Reads only — no writes, no state-changing shell or MCP calls, no nested subagent dispatch.";
+
 /**
  * System prompt baked into the named reviewer subagent. The orchestrator
  * supplies the per-call task content (YOUR TASK, the diff, the lens) at

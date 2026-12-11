@@ -430,6 +430,11 @@ export function resolvePayload(
       (process.env.PULLFROG_CODENAV
         ? process.env.PULLFROG_CODENAV === "1"
         : (jsonPayload?.rollouts ?? []).includes("codenav" satisfies Rollout)),
+    // the `codex-subagents` rollout, which `PULLFROG_CODEX_SUBAGENTS=1|0` forces either way for e2e
+    // runs. read only by the codex harness; see wiki/codex-agent.md
+    codexSubagents: process.env.PULLFROG_CODEX_SUBAGENTS
+      ? process.env.PULLFROG_CODEX_SUBAGENTS === "1"
+      : (jsonPayload?.rollouts ?? []).includes("codex-subagents" satisfies Rollout),
 
     // permissions: inputs > repoSettings > fallbacks
     push,

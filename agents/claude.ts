@@ -74,7 +74,7 @@ import {
   GIT_NATIVE_WRITE_DENY_CLAUDE,
 } from "./nativeFsDenies.ts";
 import { finalizeAgentResult } from "./postRun.ts";
-import { REVIEWER_AGENT_NAME, REVIEWER_SYSTEM_PROMPT } from "./reviewer.ts";
+import { REVIEWER_AGENT_NAME, REVIEWER_DESCRIPTION, REVIEWER_SYSTEM_PROMPT } from "./reviewer.ts";
 import { formatWithLabel, ORCHESTRATOR_LABEL, SessionLabeler } from "./sessionLabeler.ts";
 import {
   type AgentResult,
@@ -229,9 +229,7 @@ function writePretoolGateAssets(ctx: AgentRunContext): string {
 function buildAgentsJson(): string {
   const agents = {
     [REVIEWER_AGENT_NAME]: {
-      description:
-        "Read-only review subagent for lens-based code review (correctness, security, billing-subsystem, etc.). " +
-        "Reads only — no writes, no state-changing shell or MCP calls, no nested subagent dispatch.",
+      description: REVIEWER_DESCRIPTION,
       prompt: REVIEWER_SYSTEM_PROMPT,
       model: "claude-sonnet-5-5",
     },

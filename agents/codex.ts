@@ -6,11 +6,12 @@
  *   computer use, plugins, lifecycle hooks) are turned off in `config.toml`'s
  *   `[features]` table. shell goes through the MCP `shell` tool, which runs
  *   with a filtered, secret-free env.
- * - subagent fan-out (`multi_agent*`) is off: the mutating-MCP-tool gate the
- *   other two harnesses enforce on subagents would need codex's `hooks`
- *   feature, which stays off (see wiki/codex-agent.md). an
- *   ungated subagent could call `checkout_pr` / `push_branch` behind the
- *   orchestrator's back — see action/agents/subagentToolGates.ts.
+ * - subagent fan-out is off unless the `codex-subagents` rollout drew the run.
+ *   the other two harnesses refuse a subagent's mutating MCP calls in a pre-tool
+ *   hook, and codex's `hooks` stay off (see wiki/codex-agent.md), so the MCP
+ *   server refuses them itself (action/mcp/codexSubagentGate.ts). ungated, a
+ *   subagent could call `checkout_pr` / `push_branch` behind the orchestrator's
+ *   back — see action/agents/subagentToolGates.ts.
  * - the sandbox stays ON (`approval_policy = "never"` rather than
  *   `--dangerously-bypass-approvals-and-sandbox`), so the native `apply_patch`
  *   tool is confined to the workspace even if the agent ignores instructions.
@@ -80,6 +81,7 @@ import { ThinkingTimer } from "../utils/timer.ts";
 import type { TodoTracker } from "../utils/todoTracking.ts";
 import { getDevDependencyVersion } from "../utils/version.ts";
 import { runPostRunRetryLoop } from "./postRun.ts";
+import { REVIEWER_AGENT_NAME, REVIEWER_DESCRIPTION, REVIEWER_SYSTEM_PROMPT } from "./reviewer.ts";
 import {
   type AgentResult,
   type AgentRunContext,
@@ -182,9 +184,8 @@ const CODEX_DISABLED_FEATURES = [
   "hooks",
   // connectors
   "apps",
-  // ungated subagent fan-out (see the file header)
+  // v1 fan-out; v2 is `multi_agent_v2`, on only with the gate (see the file header)
   "multi_agent",
-  "multi_agent_v2",
 ] as const;
 
 /**
@@ -253,9 +254,11 @@ function securityOverrideFlags(params: {
   effortRung: string | undefined;
 }): string[] {
   const shellEnabled = params.ctx.payload.shell === "enabled";
+  const subagents = params.ctx.payload.codexSubagents;
   const features = [
     ...CODEX_DISABLED_FEATURES.map((name) => `${name}=false`),
     ...CODEX_SHELL_FEATURES.map((name) => `${name}=${shellEnabled}`),
+    `multi_agent_v2=${subagents}`,
   ];
   return [
     "-c",
@@ -303,7 +306,7 @@ function securityOverrideFlags(params: {
     // `multi_agent*=false` alone leaves subagents on: codex adopts the model's own
     // `multi_agent_version` (v2 for every gpt-6 model) unless `agents.enabled` is false.
     "-c",
-    "agents.enabled=false",
+    `agents.enabled=${subagents}`,
   ];
 }
 
@@ -515,6 +518,29 @@ function mcpShellOutput(item: McpToolCallItem): string | undefined {
 }
 
 /**
+ * The `[agents]` table: the reviewer as a role the orchestrator spawns by name, one level deep. A
+ * role cannot narrow the sandbox, so its read-only contract rests on its instructions and on the MCP
+ * gate; see wiki/codex-agent.md.
+ */
+function reviewerRole(params: { ctx: AgentRunContext; codexHome: string }): string[] {
+  if (!params.ctx.payload.codexSubagents) return ["[agents]", "enabled = false", ""];
+  const roleFile = join(params.codexHome, `${REVIEWER_AGENT_NAME}.toml`);
+  writeFileSync(roleFile, `developer_instructions = ${JSON.stringify(REVIEWER_SYSTEM_PROMPT)}\n`, {
+    mode: 0o600,
+  });
+  return [
+    "[agents]",
+    "enabled = true",
+    "max_depth = 1",
+    "",
+    `[agents.${REVIEWER_AGENT_NAME}]`,
+    `description = ${JSON.stringify(REVIEWER_DESCRIPTION)}`,
+    `config_file = ${JSON.stringify(roleFile)}`,
+    "",
+  ];
+}
+
+/**
  * Write `$CODEX_HOME/config.toml`. `auth.json` already sits in this directory
  * (installCodexHome), so codex discovers both from the one env var.
  *
@@ -552,7 +578,9 @@ function writeCodexConfig(params: {
     "[features]",
     tomlBool(CODEX_DISABLED_FEATURES, false),
     tomlBool(CODEX_SHELL_FEATURES, shellEnabled),
+    `multi_agent_v2 = ${params.ctx.payload.codexSubagents}`,
     "",
+    ...reviewerRole(params),
     "[sandbox_workspace_write]",
     "network_access = true",
     // the checkout, named explicitly rather than left to `workspace-write` to
@@ -604,7 +632,9 @@ function writeCodexConfig(params: {
   ].join("\n");
 
   writeFileSync(join(params.codexHome, "config.toml"), config, { mode: 0o600 });
-  log.info(`» codex config: sandbox=${sandboxMode}, nativeShell=${shellEnabled}`);
+  log.info(
+    `» codex config: sandbox=${sandboxMode}, nativeShell=${shellEnabled}, subagents=${params.ctx.payload.codexSubagents}`
+  );
 }
 
 /**

@@ -1,7 +1,7 @@
 // this must be imported first
 import "./arkConfig.ts";
 import { createServer } from "node:net";
-import { FastMCP, type Tool } from "fastmcp";
+import { FastMCP } from "fastmcp";
 import { type AgentId, hasSimilarIssues, pullfrogMcpName, type XrepoConfig } from "../external.ts";
 import type { Mode } from "../modes.ts";
 import type { ToolState } from "../toolState.ts";
@@ -13,6 +13,7 @@ import type { RunRepo } from "../utils/runContextData.ts";
 import { type AskModels, AskModelTool } from "./askModel.ts";
 import { CheckoutPrTool } from "./checkout.ts";
 import { GetCheckSuiteLogsTool } from "./checkSuite.ts";
+import { gateCodexSubagents } from "./codexSubagentGate.ts";
 import {
   CreateCommentTool,
   EditCommentTool,
@@ -268,11 +269,15 @@ type McpStartResult = {
 
 async function tryStartMcpServer(
   ctx: ToolContext,
-  tools: Tool<any, any>[],
+  tools: PullfrogTool[],
   port: number
 ): Promise<McpStartResult | null> {
   const server = new FastMCP({ name: pullfrogMcpName, version: "0.0.1" });
   addTools(ctx, server, tools);
+  if (ctx.agentId === "codex" && ctx.payload.codexSubagents) {
+    const mutating = new Set(tools.filter((tool) => tool.mutates).map((tool) => tool.name));
+    gateCodexSubagents({ server, mutating });
+  }
 
   try {
     await server.start({
@@ -298,7 +303,7 @@ async function tryStartMcpServer(
   }
 }
 
-async function selectMcpPort(ctx: ToolContext, tools: Tool<any, any>[]): Promise<McpStartResult> {
+async function selectMcpPort(ctx: ToolContext, tools: PullfrogTool[]): Promise<McpStartResult> {
   let lastError: unknown = null;
 
   const requestedPort = readEnvPort();
