@@ -404,8 +404,11 @@ function isPartialClone(): boolean {
 }
 
 /** `--missing=print` turns lazy fetching off, and `--quiet` leaves only the missing objects. */
-function listMissingObjects(args: string[]): string[] {
-  return $("git", ["rev-list", "--quiet", "--objects", "--no-walk", "--missing=print", ...args], {
+function listMissingObjects(params: { revs: string[]; paths?: string[] | undefined }): string[] {
+  // `--sparse` keeps a commit that leaves the paths alone, which history simplification would drop
+  const pathspec = params.paths ? ["--sparse", "--", ...params.paths] : [];
+  const args = ["rev-list", "--quiet", "--objects", "--no-walk", "--missing=print"];
+  return $("git", ["--literal-pathspecs", ...args, ...params.revs, ...pathspec], {
     log: false,
   })
     .split("\n")
@@ -418,13 +421,14 @@ function listMissingObjects(args: string[]): string[] {
  * that would otherwise trigger it with no credentials and die half way through (#1632). Flags
  * match git's, noop negotiation included. A second round covers `tree:0`, whose blobs appear once
  * their trees have. Whole trees even on a sparse checkout: change impact's `git grep`, range-diff
- * and the agent's `git show` all read outside the cone (#1752).
+ * and the agent's `git show` all read outside the cone (#1752). `paths` limits it to those paths,
+ * for history whose other files nothing reads (#1846).
  */
 export async function prefetchPromisedObjects(
-  params: GitAuthOptions & { revs: string[] }
+  params: GitAuthOptions & { revs: string[]; paths?: string[] | undefined }
 ): Promise<void> {
-  if (!isPartialClone()) return;
-  let missing = listMissingObjects(params.revs);
+  if (!isPartialClone() || params.paths?.length === 0) return;
+  let missing = listMissingObjects(params);
   while (missing.length > 0) {
     await $gitFetchWithDeepen(
       [
@@ -443,7 +447,7 @@ export async function prefetchPromisedObjects(
       "promised objects"
     );
     log.info(`» fetched ${missing.length} promised objects`);
-    const remaining = listMissingObjects(params.revs);
+    const remaining = listMissingObjects(params);
     if (remaining.join() === missing.join()) return;
     missing = remaining;
   }

@@ -297,9 +297,10 @@ async function getIncrementalDiff(
     headSha: params.headSha,
     oldBase: bases.oldBase,
     newBase: bases.newBase,
-    prefetch: (revs) =>
+    prefetch: (revs, paths) =>
       prefetchPromisedObjects({
         revs,
+        paths,
         token: ctx.gitToken,
         refreshGitToken: ctx.refreshGitToken,
         signal: params.signal,
@@ -579,6 +580,9 @@ export async function checkoutPrBranch(
     $("git", ["checkout", localBranch], { log: false, env: WORKING_TREE_GIT_ENV });
     log.debug(`» checked out PR #${pr.number}`);
     repoState.checkoutSha = pr.headSha;
+  } else {
+    // the workflow's own sparse partial checkout: change impact's `git grep` reads the whole tree (#1846)
+    await prefetchPromisedObjects({ token: gitToken, refreshGitToken, signal, revs: [pr.headSha] });
   }
 
   // compute deepen depth for shallow clones. actions/checkout uses depth=1

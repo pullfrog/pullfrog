@@ -8,8 +8,11 @@ type ComputeIncrementalDiffParams = {
   oldBase: string;
   newBase: string;
   /** on a partial clone, fetches the blobs `merge-tree` and `range-diff` would lazily miss (#1632) */
-  prefetch: (revs: string[]) => Promise<void>;
+  prefetch: (revs: string[], paths: string[] | undefined) => Promise<void>;
 };
+
+/** past this many paths the pathspec risks the argument limit, and whole trees cost little more */
+const MAX_PREFETCH_PATHS = 5000;
 
 /**
  * computes the incremental diff between two versions of a PR using range-diff
@@ -56,7 +59,8 @@ export async function computeIncrementalDiff(
   params: ComputeIncrementalDiffParams
 ): Promise<IncrementalDiffResult> {
   try {
-    await params.prefetch([params.oldBase, params.newBase, params.beforeSha]);
+    const revs = [params.oldBase, params.newBase, params.beforeSha, params.headSha];
+    await params.prefetch(revs, changedPaths(params));
     const replayed =
       params.oldBase === params.newBase
         ? null
@@ -94,6 +98,26 @@ export async function computeIncrementalDiff(
 
 function git(args: string[]): string {
   return $("git", args, { log: false }).trim();
+}
+
+/**
+ * the paths either version of the PR changes, which is all `merge-tree` and `range-diff` read, so
+ * a monorepo's history is not fetched whole for a small delta (#1846). undefined means whole trees:
+ * a `tree:0` clone has no trees to compare until they are fetched.
+ */
+function changedPaths(params: ComputeIncrementalDiffParams): string[] | undefined {
+  const changed = (from: string, to: string) =>
+    git(["diff-tree", "-r", "-z", "--no-renames", "--name-only", from, to]).split("\0");
+  try {
+    const paths = new Set([
+      ...changed(params.oldBase, params.beforeSha),
+      ...changed(params.newBase, params.headSha),
+    ]);
+    paths.delete("");
+    return paths.size > MAX_PREFETCH_PATHS ? undefined : [...paths];
+  } catch {
+    return undefined;
+  }
 }
 
 /**
