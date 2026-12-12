@@ -1,10 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
+import * as yes from "yes";
 import type { ToolState } from "../toolState.ts";
 import { log } from "./cli.ts";
 import { installFromNpmTarball } from "./install.ts";
 import { filterEnv } from "./secrets.ts";
+import { spawn } from "./subprocess.ts";
 import { getDevDependencyVersion } from "./version.ts";
 
 // agent-browser already discovers chrome via `which` and the playwright cache as fallbacks,
@@ -89,28 +91,57 @@ async function startBrowserDaemon(toolState: ToolState): Promise<string | undefi
   const binDir = dirname(cli);
   if (!existsSync(join(binDir, "agent-browser"))) symlinkSync(cli, join(binDir, "agent-browser"));
 
-  const env = buildEnv();
-
-  // `open about:blank` triggers daemon auto-start and returns once the daemon + browser are ready
+  const browser = { binDir, env: buildEnv() };
   log.info("starting browser daemon...");
-  const seed = spawnSync(join(binDir, "agent-browser"), ["open", "about:blank"], {
-    env,
-    stdio: "pipe",
-    encoding: "utf-8",
-    timeout: 30_000,
-  });
-
-  if (seed.status !== 0) {
-    const output = (seed.stderr || seed.stdout || seed.error?.message || "unknown error").trim();
-    const error = `agent-browser open about:blank failed (exit=${seed.status}): ${output}`;
+  let error = openBlank(browser);
+  // a runner with no system Chrome, such as a self-hosted one, gets Chrome for Testing in agent-browser's
+  // own cache, here on the host where the daemon reads it: the agent's sandboxed shell cannot put it there (#1855)
+  if (error && !findSystemChromePath()) {
+    log.info(`${error}\ninstalling Chrome for Testing...`);
+    error = (await installChrome(browser)) ?? openBlank(browser);
+  }
+  if (error) {
     log.error(error);
     toolState.browserDaemon = { error };
     return error;
   }
-  log.debug(`seed command done (exit=0): ${(seed.stdout || "").trim()}`);
 
   toolState.browserDaemon = { binDir };
   log.info("browser daemon ready");
+}
+
+type BrowserRuntime = { binDir: string; env: Record<string, string> };
+
+/** `open about:blank` starts the daemon and returns once it and the browser are ready. returns the failure, if any. */
+function openBlank(browser: BrowserRuntime): string | undefined {
+  const seed = spawnSync(join(browser.binDir, "agent-browser"), ["open", "about:blank"], {
+    env: browser.env,
+    stdio: "pipe",
+    encoding: "utf-8",
+    timeout: 30_000,
+  });
+  if (seed.status === 0) {
+    log.debug(`seed command done (exit=0): ${(seed.stdout || "").trim()}`);
+    return undefined;
+  }
+  const output = (seed.stderr || seed.stdout || seed.error?.message || "unknown error").trim();
+  return `agent-browser open about:blank failed (exit=${seed.status}): ${output}`;
+}
+
+/** returns the failure, if any. a download, so it runs async rather than block the MCP server for minutes. */
+async function installChrome(browser: BrowserRuntime): Promise<string | undefined> {
+  const result = await yes.try(
+    spawn({
+      cmd: join(browser.binDir, "agent-browser"),
+      args: ["install"],
+      env: browser.env,
+      timeout: 300_000,
+      activityTimeout: 0,
+    })
+  );
+  if (result instanceof Error) return `agent-browser install failed: ${result.message}`;
+  if (result.exitCode === 0) return undefined;
+  return `agent-browser install failed (exit=${result.exitCode}): ${(result.stderr || result.stdout).trim()}`;
 }
 
 export function closeBrowserDaemon(toolState: ToolState): void {

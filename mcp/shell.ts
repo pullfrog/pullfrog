@@ -287,7 +287,8 @@ Output is capped at ${MAX_OUTPUT_CHARS} chars: if exceeded, only the tail is ret
       const env = shellEnv(ctx);
       const seal = ctx.payload.shell !== "enabled";
 
-      if (params.command.includes("agent-browser")) {
+      // not a path through a directory of that name, such as the skill's own `agent-browser/SKILL.md`
+      if (/agent-browser(?!\/)/.test(params.command)) {
         const daemonError = await ensureBrowserDaemon(ctx.toolState);
         if (daemonError) {
           return {
