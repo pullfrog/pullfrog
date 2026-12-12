@@ -699,6 +699,18 @@ type RunParams = {
 
 type CodexRunResult = AgentResult & { threadId?: string | undefined };
 
+/** a subagent call (`spawn_agent`, `wait`, …) streams as a `collab_tool_call` item, which the SDK's `ThreadItem` leaves out. */
+function collabTool(item: unknown): string | undefined {
+  if (
+    typeof item !== "object" ||
+    item === null ||
+    !("type" in item) ||
+    item.type !== "collab_tool_call"
+  )
+    return undefined;
+  return "tool" in item && typeof item.tool === "string" ? item.tool : "unknown";
+}
+
 /** codex emits its running plan as a `todo_list` item; the tracker speaks
  * claude's TodoWrite shape, so translate rather than teach it a second one. */
 function toTodoWriteInput(item: Extract<ThreadItem, { type: "todo_list" }>): unknown {
@@ -901,11 +913,14 @@ async function runCodex(params: RunParams): Promise<CodexRunResult> {
         log.info(`» codex error: ${event.message}`);
         return;
       case "item.started":
-        onItem(event.item, "started");
+        if (!collabTool(event.item)) onItem(event.item, "started");
         return;
-      case "item.completed":
-        onItem(event.item, "completed");
+      case "item.completed": {
+        const collab = collabTool(event.item);
+        if (collab) log.info(`» subagent ${collab}`);
+        else onItem(event.item, "completed");
         return;
+      }
       case "item.updated":
         // in-progress snapshots; the plan is the one worth streaming.
         if (event.item.type === "todo_list") onItem(event.item, "started");
