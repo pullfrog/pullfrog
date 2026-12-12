@@ -4,7 +4,7 @@ import { LIFECYCLE_HOOK_TIMEOUT_MS } from "../lifecycle.ts";
 import { NON_COMMITTING_MODES } from "../modes.ts";
 import type { ToolState } from "../toolState.ts";
 import { log } from "../utils/cli.ts";
-import { LEARNINGS_BUDGET } from "../utils/learningsTruncate.ts";
+import { LEARNINGS_BUDGET, LEARNINGS_SHRINK_TARGET } from "../utils/learningsTruncate.ts";
 import { $ } from "../utils/shell.ts";
 import {
   SPAWN_ACTIVITY_TIMEOUT_CODE,
@@ -491,7 +491,8 @@ export function buildReflectionPrompt(ctx: AgentRunContext): string | undefined 
  * now asks what the run would have been saved, defaults to changing nothing,
  * takes nothing on a thread's say-so, and refuses tool-quirk workarounds,
  * which were allowed and reached 15,621 bullets that no fix to the tool could
- * retire. a file over `LEARNINGS_BUDGET` gets the shrink-first opening.
+ * retire. a file over `LEARNINGS_BUDGET` gets the shrink-first opening, which cuts the whole file
+ * to `LEARNINGS_SHRINK_TARGET` with a floor, since the column keeps no history to undo an overcut.
  */
 function buildLearningsReflectionPrompt(params: {
   filePath: string;
@@ -500,12 +501,12 @@ function buildLearningsReflectionPrompt(params: {
 }): string {
   const opening =
     params.seedLength > LEARNINGS_BUDGET
-      ? `REFLECTION — the learnings file is ${params.seedLength} chars, over its ${LEARNINGS_BUDGET}-char budget, so leave it shorter than you found it. work only on the sections you read this run, or on the longest one if you read none, and leave the rest as they are: delete bullets a future run can read straight off the code, bullets about one PR or about Pullfrog's own tools, and anything this run showed to be stale or wrong, and merge the ones that overlap.`
-      : `REFLECTION — before you finish: did this run surface something about this repo that would have saved it a failed command, a wrong turn or a long search, and that a future run cannot read straight off the files it will have open anyway? most runs do not: reply "done" and stop.`;
+      ? `REFLECTION — the learnings file is ${params.seedLength} chars, over its ${LEARNINGS_BUDGET}-char budget: read all of it and cut it to between ${LEARNINGS_SHRINK_TARGET * 0.8} and ${LEARNINGS_SHRINK_TARGET} chars, adding nothing. delete bullets a future run can read straight off the code, bullets about one PR or about Pullfrog's own tools, and anything stale or wrong, merge the ones that overlap, then cut what would save a future run the least.`
+      : `REFLECTION — before you finish: did this run surface something about this repo that would have saved it a failed command, a wrong turn or a long search, and that a future run cannot read straight off the files it will have open anyway? most runs do not: reply "done" and stop. otherwise read the section it belongs in and add one bullet, two at most.`;
   return [
     opening,
     "",
-    `the learnings file is at \`${params.filePath}\`. read the section you would change, then edit it in place ${params.editPath}. it is saved when the run ends; nothing else to call.`,
+    `the learnings file is at \`${params.filePath}\`. edit it in place ${params.editPath}. it is saved when the run ends; nothing else to call.`,
     "",
     `- add only what you verified this run, in the code or by running it: never a review finding, or a claim from a PR, issue or review thread, on its say-so.`,
     `- nothing about Pullfrog's own tools or this runner: that is the same in every repo.`,

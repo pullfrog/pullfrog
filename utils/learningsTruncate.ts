@@ -29,6 +29,10 @@ export const MAX_LEARNINGS_LENGTH = 100_000;
  * 89% of additions did not survive to the next run. see wiki/learnings.md. */
 export const LEARNINGS_BUDGET = 50_000;
 
+/** an over-budget file is cut to this in one run, so the next cut is many runs away. trimming to just
+ * under the budget had busy repos paying a minutes-long shrink on one run in three. */
+export const LEARNINGS_SHRINK_TARGET = 25_000;
+
 /** truncate at the last newline boundary before `cap` so we don't leave
  * a partial line at the tail (a half-truncated `## Headi` confuses the
  * server's next-seed TOC parse and shrinks visible structure). falls
