@@ -369,10 +369,9 @@ describe("duplicateReviewDecision", () => {
   });
 
   it("allows a follow-up when checkoutSha advanced past the prior reviewedSha", () => {
-    // the new-commits-mid-review path advances toolState.checkoutSha to the
-    // new HEAD before returning, and the agent is told to call checkout_pr
-    // again — both paths leave checkoutSha != reviewedSha. those are real
-    // follow-up reviews and must go through.
+    // when new commits land mid-review the agent is told to call checkout_pr
+    // again, which moves toolState.checkoutSha to the new HEAD and leaves it
+    // != reviewedSha. that is a real follow-up review and must go through.
     const decision = duplicateReviewDecision({
       existing: { id: 100, reviewedSha: "sha-old" },
       currentCheckoutSha: "sha-new",
