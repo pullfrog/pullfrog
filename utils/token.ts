@@ -269,6 +269,35 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
   let currentMcpToken = mcpToken;
   let currentGitToken = gitToken;
   let currentReadToken = readToken;
+  // every token this run holds, superseded ones included, so disposal revokes them all.
+  // revoking ghToken is what bounds a `gh` leak to the run's lifetime.
+  const minted = [gitToken, mcpToken, ghToken, shellToken, readToken].filter(
+    (t) => t !== undefined
+  );
+  let disposed = false;
+
+  /**
+   * mint a replacement token for a refresh. one that lands after disposal began is revoked on
+   * arrival and never handed out, so no refresh can outlive the revocation sweep.
+   */
+  const remint = async (mint: {
+    repos: string[] | undefined;
+    permissions: GitHubAppPermissions;
+  }) => {
+    assert(!disposed, "tokens already disposed");
+    const fresh = await acquireNewToken({
+      ...mint,
+      xrepoGrant: params.xrepoGrant,
+      oidc: params.oidc ?? undefined,
+    });
+    maskSecret(fresh);
+    if (disposed) {
+      await revokeGitHubInstallationToken(fresh);
+      throw new Error("tokens disposed during refresh");
+    }
+    minted.push(fresh);
+    return fresh;
+  };
 
   // GitHub can invalidate an installation token before expiry (see #891).
   // single-flight: concurrent 401s share one mint, and a caller whose token
@@ -277,21 +306,14 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
   // poison the rest of the run (acquireNewToken retries transients itself).
   let refreshPromise: Promise<string> | undefined;
   refreshMcpTokenFn = (stale) => {
-    assert(mcpTokenValue, "tokens already disposed");
     if (stale !== currentMcpToken) {
       return Promise.resolve(currentMcpToken);
     }
     // keep the original scope: on xrepo runs the MCP token covers the WRITE
     // set, and a refresh that dropped `repos` would silently re-scope it to
     // the primary only (secondaries would start 403ing mid-run).
-    refreshPromise ??= acquireNewToken({
-      repos: writeRepos,
-      xrepoGrant: params.xrepoGrant,
-      permissions: mcpPermissions,
-      oidc: params.oidc ?? undefined,
-    })
+    refreshPromise ??= remint({ repos: writeRepos, permissions: mcpPermissions })
       .then((fresh) => {
-        maskSecret(fresh);
         mcpTokenValue = fresh;
         currentMcpToken = fresh;
         log.warning("» GitHub rejected the MCP token; re-acquired a fresh scoped MCP token");
@@ -312,16 +334,9 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
   let gitRefreshPromise: Promise<string> | undefined;
   let readRefreshPromise: Promise<string> | undefined;
   const refreshGitToken = (stale: string): Promise<string> => {
-    assert(mcpTokenValue, "tokens already disposed");
     if (stale === currentGitToken) {
-      gitRefreshPromise ??= acquireNewToken({
-        repos: writeRepos,
-        xrepoGrant: params.xrepoGrant,
-        permissions: gitPermissions,
-        oidc: params.oidc ?? undefined,
-      })
+      gitRefreshPromise ??= remint({ repos: writeRepos, permissions: gitPermissions })
         .then((fresh) => {
-          maskSecret(fresh);
           void revokeGitHubInstallationToken(currentGitToken);
           currentGitToken = fresh;
           log.warning("» GitHub rejected the git token; re-acquired a fresh git token");
@@ -334,14 +349,11 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
     }
     if (currentReadToken && stale === currentReadToken) {
       const read = currentReadToken;
-      readRefreshPromise ??= acquireNewToken({
+      readRefreshPromise ??= remint({
         repos: params.xrepo?.read,
-        xrepoGrant: params.xrepoGrant,
         permissions: { contents: "read" },
-        oidc: params.oidc ?? undefined,
       })
         .then((fresh) => {
-          maskSecret(fresh);
           void revokeGitHubInstallationToken(read);
           currentReadToken = fresh;
           log.warning("» GitHub rejected the read token; re-acquired a fresh read token");
@@ -369,17 +381,11 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
     }
     disposingRef = Promise.withResolvers();
     try {
+      disposed = true;
       mcpTokenValue = undefined;
       refreshMcpTokenFn = undefined;
       // revoke all minted tokens (a refresh may have replaced any of them)
-      await Promise.all([
-        revokeGitHubInstallationToken(currentGitToken),
-        revokeGitHubInstallationToken(currentMcpToken),
-        ...(currentReadToken ? [revokeGitHubInstallationToken(currentReadToken)] : []),
-        // revoking this one is what bounds a `gh` leak to the run's lifetime
-        ...(ghToken ? [revokeGitHubInstallationToken(ghToken)] : []),
-        ...(shellToken ? [revokeGitHubInstallationToken(shellToken)] : []),
-      ]);
+      await Promise.all(minted.map((token) => revokeGitHubInstallationToken(token)));
     } finally {
       removeSignalHandler();
       disposingRef.resolve();
