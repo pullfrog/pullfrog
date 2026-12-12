@@ -398,7 +398,7 @@ export async function main(): Promise<MainResult> {
   const xrepoUnavailable = payload.xrepo?.unavailable ?? [];
   if (xrepoUnavailable.length > 0) {
     log.warning(
-      `» --xrepo: requested but not granted: ${xrepoUnavailable.join(", ")} (unknown repo, different owner, or you lack access)`
+      `» --xrepo: requested but not granted: ${xrepoUnavailable.join(", ")} (unknown repo, different owner, private while this repo is public, or you lack access)`
     );
   }
 

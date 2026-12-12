@@ -57,7 +57,7 @@ export function ListReposTool(ctx: ToolContext) {
           repos,
           count: repos.length,
           unavailable,
-          note: `requested but not granted (unknown repo, different owner, or you lack access): ${unavailable.join(", ")}`,
+          note: `requested but not granted (unknown repo, different owner, private while this repo is public, or you lack access): ${unavailable.join(", ")}`,
         };
       }
       return { repos, count: repos.length };
