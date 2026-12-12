@@ -191,7 +191,7 @@ export const bundledProviders = {
         displayName: "GPT Astra",
         resolve: "openai/gpt-6.3-astra",
         effort: ["low", "medium", "high", "xhigh", "max"],
-        openRouterResolve: "openrouter/openai/gpt-6.2-astra",
+        openRouterResolve: "openrouter/openai/gpt-6.3-astra",
         subagentModel: "gpt-sol",
       },
       "gpt-sol": {
@@ -693,7 +693,7 @@ export const bundledProviders = {
         displayName: "GPT Astra",
         resolve: "opencode/gpt-6.3-astra",
         effort: ["low", "medium", "high", "xhigh", "max"],
-        openRouterResolve: "openrouter/openai/gpt-6.2-astra",
+        openRouterResolve: "openrouter/openai/gpt-6.3-astra",
         subagentModel: "gpt-sol",
       },
       // see openai/gpt-sol-pro — Zen has no -pro id, so direct resolves to plain Sol.
@@ -1368,9 +1368,9 @@ export const bundledProviders = {
       },
       "gpt-astra": {
         displayName: "GPT Astra",
-        resolve: "openrouter/openai/gpt-6.2-astra",
+        resolve: "openrouter/openai/gpt-6.3-astra",
         effort: ["low", "medium", "high", "xhigh", "max"],
-        openRouterResolve: "openrouter/openai/gpt-6.2-astra",
+        openRouterResolve: "openrouter/openai/gpt-6.3-astra",
         subagentModel: "gpt-sol",
       },
       // see openai/gpt-sol-pro. openrouter serves sol-pro directly on both routes.
@@ -1625,7 +1625,7 @@ export const bundledProviders = {
       },
       "gpt-astra": {
         displayName: "GPT Astra",
-        resolve: "vercel/openai/gpt-6.2-astra",
+        resolve: "vercel/openai/gpt-6.3-astra",
         effort: ["low", "medium", "high", "xhigh", "max"],
         subagentModel: "gpt-sol",
       },
