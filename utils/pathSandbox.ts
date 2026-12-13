@@ -174,12 +174,15 @@ function seatbeltNote(): string {
 /**
  * a fetch loads what `git --version` does not: the TLS stack, the CA store (which can link out of
  * the read set, as openSUSE's does) and DNS. one that fails only in the sandbox means the sandbox
- * breaks https; one that fails both ways is the network's, and decides nothing.
+ * breaks https; one that fails both ways is the network's, and decides nothing. the plain one runs
+ * later, so the sandboxed one is asked again before the sandbox is blamed: one timeout that had
+ * cleared by then failed a run (#1864).
  */
 function probeHttps(method: Exclude<PathSandbox, "none">): string | undefined {
   const args = ["ls-remote", HTTPS_PROBE_URL, "HEAD"];
   const error = probeGit({ method, args });
-  return error && !probeGit({ args }) ? error : undefined;
+  if (!error || probeGit({ args })) return undefined;
+  return probeGit({ method, args }) ? error : undefined;
 }
 
 /** runs git in `method`'s sandbox, or plainly without one; the failure, if any. */
