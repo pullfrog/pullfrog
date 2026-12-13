@@ -229,8 +229,11 @@ async function readModels(params: { cliPath: string; tmpdir: string }): Promise<
         const stderr = (result.stderr ?? "").replace(ANSI_PATTERN, "").trim();
         const reason = stderr || result.error?.message;
         log.debug(`» \`opencode models\` failed (${result.status}): ${reason}`);
-        // the same refusal `requireGate` retries on the server path; a config error stays fatal (#1658)
-        throw stderr.startsWith("ServiceUnavailableError")
+        // the same refusal `requireGate` retries on the server path; a config error stays fatal (#1658).
+        // a probe that ran out its 30s on a slow runner gets the same retries; a killed one holds up nothing (#1862)
+        const timedOut =
+          result.error !== undefined && "code" in result.error && result.error.code === "ETIMEDOUT";
+        throw stderr.startsWith("ServiceUnavailableError") || timedOut
           ? new PluginsActivating(reason)
           : new Error(reason);
       },

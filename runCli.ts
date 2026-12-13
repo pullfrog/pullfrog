@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { accessSync, constants, existsSync, mkdtempSync } from "node:fs";
+import { accessSync, appendFileSync, constants, existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -374,11 +374,17 @@ async function runPullfrogCliInner(context: RuntimeContext, cliArgs: string[]): 
     return;
   }
 
+  const savedSpec = process.env.STATE_package_spec;
   // `PULLFROG_EXACT_VERSION=1` freezes a pinned ref on the release it ships instead of the newest in its range
   const packageSpec =
-    process.env.PULLFROG_EXACT_VERSION === "1"
+    savedSpec ??
+    (process.env.PULLFROG_EXACT_VERSION === "1"
       ? `pullfrog@${actionPackageJson.version}`
-      : await resolvePackageSpec();
+      : await resolvePackageSpec());
+  // the post step reuses it, already in npm's cache: a release published since would wait out npm's propagation (#1863)
+  if (!savedSpec && process.env.GITHUB_STATE) {
+    appendFileSync(process.env.GITHUB_STATE, `package_spec=${packageSpec}\n`);
+  }
   runPackageCli(context, packageSpec, cliArgs);
 }
 
