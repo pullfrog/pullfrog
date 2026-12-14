@@ -420,7 +420,7 @@ export const bundledProviders = {
         resolve: "deepseek/deepseek-flash",
         effort: ["low", "high", "max"],
         openRouterEffort: ["none", "low", "high", "max"],
-        openRouterResolve: "openrouter/deepseek/deepseek-v4.1-flash-1017",
+        openRouterResolve: "openrouter/deepseek/deepseek-v4.1-flash-1214",
       },
       // legacy aliases — deepseek retires these on 2026-07-24; transparently
       // upgrade existing users to the v4 family via the fallback chain.
@@ -580,6 +580,9 @@ export const bundledProviders = {
         effort: ["minimal", "low", "medium", "high", "xhigh"],
         openRouterEffort: ["minimal", "low", "medium", "high", "xhigh", "max"],
         openRouterResolve: "openrouter/meta/muse-spark-1.3-contributor",
+        // models.dev deprecated Meta's direct contributor id on 2026-12-14, with no
+        // successor; OpenRouter still serves the same model, the route every run took.
+        fallback: "openrouter/muse-spark-contributor",
       },
     },
   }),
@@ -1498,9 +1501,9 @@ export const bundledProviders = {
       // follows DeepSeek's current snapshot — see `deepseek/deepseek-flash`.
       "deepseek-flash": {
         displayName: "DeepSeek Flash",
-        resolve: "openrouter/deepseek/deepseek-v4.1-flash-1017",
+        resolve: "openrouter/deepseek/deepseek-v4.1-flash-1214",
         effort: ["none", "low", "high", "max"],
-        openRouterResolve: "openrouter/deepseek/deepseek-v4.1-flash-1017",
+        openRouterResolve: "openrouter/deepseek/deepseek-v4.1-flash-1214",
       },
       // legacy alias — deepseek retires this on 2026-07-24; transparently
       // upgrade existing users to the v4 family via the fallback chain.
@@ -2355,7 +2358,7 @@ export const OSS_MODEL_ALLOWLIST: readonly string[] = [
   // opt-in: 0.86x the old default on the measured mix, and Meta trains on the
   // traffic — fine for public code on headless runs, the human decided
   // 2026-09-11. unmeasured on a real run; not the default until it is.
-  "meta/muse-spark-contributor",
+  "openrouter/muse-spark-contributor",
   // replaced MiniMax M2 (M2.7, 3-4x the default) on 2026-10-30; no OSS repo held M2.
   "openrouter/minimax-flash",
   "deepseek/deepseek-flash",
