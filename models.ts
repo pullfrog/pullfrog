@@ -1677,7 +1677,7 @@ export const bundledProviders = {
       // this entry sat on the preview until V4.1.
       "deepseek-flash": {
         displayName: "DeepSeek Flash",
-        resolve: "vercel/deepseek/deepseek-v4.1-flash-1017",
+        resolve: "vercel/deepseek/deepseek-v4.1-flash-1214",
         effort: ["none", "low", "high", "max"],
       },
       glm: {
