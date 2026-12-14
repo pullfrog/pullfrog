@@ -206,6 +206,15 @@ function tomlBool(entries: readonly string[], value: boolean): string {
 }
 
 /**
+ * `features.multi_agent_v2` as TOML. when on, it drops the tools no prompt uses (`send_message`,
+ * `followup_task`, `list_agent_models` and spawn's model overrides): they ride every model call.
+ */
+function multiAgentV2(subagents: boolean): string {
+  if (!subagents) return "false";
+  return "{ enabled = true, disable_direct_message = true, expose_spawn_agent_model_overrides = false }";
+}
+
+/**
  * The security boundary, as `-c` overrides rather than config-file entries.
  *
  * `$CODEX_HOME/config.toml` is NOT the last word. Codex ranks its config layers
@@ -264,7 +273,7 @@ function securityOverrideFlags(params: {
   const features = [
     ...CODEX_DISABLED_FEATURES.map((name) => `${name}=false`),
     ...CODEX_SHELL_FEATURES.map((name) => `${name}=${shellEnabled}`),
-    `multi_agent_v2=${subagents}`,
+    `multi_agent_v2=${multiAgentV2(subagents)}`,
   ];
   return [
     "-c",
@@ -596,7 +605,7 @@ function writeCodexConfig(params: {
     "[features]",
     tomlBool(CODEX_DISABLED_FEATURES, false),
     tomlBool(CODEX_SHELL_FEATURES, shellEnabled),
-    `multi_agent_v2 = ${params.ctx.payload.codexSubagents}`,
+    `multi_agent_v2 = ${multiAgentV2(params.ctx.payload.codexSubagents)}`,
     "",
     ...reviewerRole(params),
     "[sandbox_workspace_write]",
