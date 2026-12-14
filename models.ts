@@ -1289,7 +1289,7 @@ export const bundledProviders = {
       },
       "gpt-astra": {
         displayName: "GPT Astra",
-        resolve: "github-copilot/gpt-6.2-astra",
+        resolve: "github-copilot/gpt-6.3-astra",
         effort: ["low", "medium", "high", "xhigh", "max"],
         subagentModel: "gpt-sol",
       },
