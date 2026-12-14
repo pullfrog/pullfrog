@@ -1447,9 +1447,9 @@ export const bundledProviders = {
       },
       "gemini-pro": {
         displayName: "Gemini Pro",
-        resolve: "openrouter/~google/gemini-pro-latest",
+        resolve: "openrouter/~google/gemini-carbon-latest",
         effort: ["low", "medium", "high"],
-        openRouterResolve: "openrouter/~google/gemini-pro-latest",
+        openRouterResolve: "openrouter/~google/gemini-carbon-latest",
         // Inherit — see google/gemini-pro for rationale.
         pinned: true,
       },
