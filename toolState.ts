@@ -161,6 +161,9 @@ export interface ToolState {
   // bounded by MAX_EMPTY_COMMENT_REFUSALS.
   emptyCommentRefusals: number;
   backgroundProcesses: Map<string, BackgroundProcess>;
+  // calls to mutating tools still running. an agent that dies mid-call can still post the review or
+  // summary it was writing, so a review run's verdict waits on these before reading the state (#1869).
+  writesInFlight: Set<Promise<unknown>>;
   // files a tool wrote for the agent and named in its result (diffs, CI logs, review threads,
   // spilled git output). shell-less codex can read these and the checkouts, nothing else.
   handedOver: Set<string>;
@@ -361,6 +364,7 @@ export function initToolState(params: InitToolStateParams): ToolState {
     emptyCommentRefusals: 0,
     backgroundProcesses: new Map(),
     handedOver: new Set(),
+    writesInFlight: new Set(),
     usageEntries: [],
   };
 }

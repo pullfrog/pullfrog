@@ -1134,7 +1134,7 @@ export async function main(): Promise<MainResult> {
       // reflection or wrap-up — failing the run would contradict the review on the PR (#1532).
       if (error !== timeoutError) throw error;
       await adoptPostedReview(toolContext);
-      if (!hasDeliveredReview(toolContext)) throw error;
+      if (!(await hasDeliveredReview(toolContext))) throw error;
       log.warning(`» ${timeoutError.message} after the review was posted — finalizing as success`);
       killTrackedChildren();
       result = { success: true };

@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { isIssueTarget, type PayloadEvent, runFileEditPath } from "../external.ts";
 import { LIFECYCLE_HOOK_TIMEOUT_MS } from "../lifecycle.ts";
 import { NON_COMMITTING_MODES } from "../modes.ts";
@@ -89,12 +90,28 @@ export function getUnsubmittedReview(
   return null;
 }
 
-/** whether a review run's deliverable is already on the PR, whatever the agent is still doing. */
-export function hasDeliveredReview(ctx: ReviewGateContext): boolean {
+/** a write GitHub hasn't answered may still post; past this the run keeps its failure. */
+const WRITES_SETTLE_MS = 15_000;
+
+/**
+ * whether a review run's deliverable is already on the PR, whatever the agent is still doing. a
+ * write the agent died during is waited out first: its review can land after the agent exits (#1869).
+ */
+export async function hasDeliveredReview(ctx: ReviewGateContext): Promise<boolean> {
   const mode = ctx.toolState.selectedMode;
-  return (
-    (mode === "Review" || mode === "IncrementalReview") && getUnsubmittedReview(ctx, true) === null
-  );
+  if (mode !== "Review" && mode !== "IncrementalReview") return false;
+  // a write can only add a deliverable, so a run that already has one waits for nothing
+  if (getUnsubmittedReview(ctx, true) === null) return true;
+  const writes = [...ctx.toolState.writesInFlight];
+  if (writes.length === 0) return false;
+  log.info(`» waiting for ${writes.length} tool call(s) still in flight`);
+  const deadline = new AbortController();
+  await Promise.race([
+    Promise.allSettled(writes),
+    sleep(WRITES_SETTLE_MS, undefined, { signal: deadline.signal }).catch(() => {}),
+  ]);
+  deadline.abort();
+  return getUnsubmittedReview(ctx, true) === null;
 }
 
 /**
@@ -102,8 +119,11 @@ export function hasDeliveredReview(ctx: ReviewGateContext): boolean {
  * still delivered the run, so it reports success. only review modes have an authoritative
  * "delivered" fact; every other mode keeps its failure (#1618).
  */
-function recoverDeliveredReview<R extends AgentResult>(ctx: ReviewGateContext, result: R): R {
-  if (result.success || !hasDeliveredReview(ctx)) return result;
+async function recoverDeliveredReview<R extends AgentResult>(
+  ctx: ReviewGateContext,
+  result: R
+): Promise<R> {
+  if (result.success || !(await hasDeliveredReview(ctx))) return result;
   log.warning(
     `» review already posted; not failing the run on: ${result.error ?? "unknown error"}`
   );
@@ -355,7 +375,7 @@ export async function finalizeAgentResult<R extends AgentResult>(params: {
   ctx: AgentRunContext;
   result: R;
 }): Promise<R> {
-  const result = recoverDeliveredReview(params.ctx, params.result);
+  const result = await recoverDeliveredReview(params.ctx, params.result);
   if (!result.success) return result;
   const issues = await collectPostRunIssues(params.ctx, { skipSummaryStale: true });
   if (issues.stopHook) {
@@ -652,7 +672,7 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
     gateResumeCount++;
   }
 
-  result = recoverDeliveredReview(params.ctx, result);
+  result = await recoverDeliveredReview(params.ctx, result);
 
   // we exhausted retries without observing a clean state — finalIssues
   // reflects pre-resume state, so re-check to see what the last resume

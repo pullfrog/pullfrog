@@ -98,10 +98,21 @@ export const execute = <T, R extends Record<string, any> | string>(
   return _fn;
 };
 
-export const addTools = (ctx: ToolContext, server: FastMCP<any>, tools: Tool<any, any>[]) => {
+export const addTools = (ctx: ToolContext, server: FastMCP<any>, tools: PullfrogTool[]) => {
   const shouldSanitize = isGeminiRouted(ctx);
   for (const tool of tools) {
-    server.addTool(shouldSanitize ? sanitizeToolForGemini(tool) : tool);
+    const tracked = tool.mutates ? trackWrites(ctx, tool) : tool;
+    server.addTool(shouldSanitize ? sanitizeToolForGemini(tracked) : tracked);
   }
   return server;
 };
+
+/** keeps each call on `toolState.writesInFlight` until it settles (#1869). */
+function trackWrites(ctx: ToolContext, tool: PullfrogTool): PullfrogTool {
+  const execute: typeof tool.execute = (args, context) => {
+    const call = tool.execute(args, context);
+    ctx.toolState.writesInFlight.add(call);
+    return call.finally(() => ctx.toolState.writesInFlight.delete(call));
+  };
+  return { ...tool, execute };
+}

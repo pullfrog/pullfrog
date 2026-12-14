@@ -24,6 +24,7 @@ function makeCtx(overrides: Partial<ToolState> = {}) {
     emptyCommentRefusals: 0,
     backgroundProcesses: new Map(),
     handedOver: new Set(),
+    writesInFlight: new Set(),
     usageEntries: [],
     ...overrides,
   };

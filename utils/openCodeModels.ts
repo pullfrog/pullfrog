@@ -24,11 +24,14 @@
 // (`validateAgentApiKey` + `autoSelectModel`) share one shell-out.
 
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isServiceUnavailableError, OpenCode } from "@opencode/client";
 import * as yes from "yes";
 import { opencodeGeneration } from "../agents/opencodeGeneration.ts";
+import { bootOpencodeServer, SERVE_BIND_TIMEOUT_MARKER } from "../agents/opencodeServer.ts";
+import { withServerStderr } from "../agents/opencodeSession.ts";
 import { log } from "./cli.ts";
 import { getSubscriptionDataHome, openCodeV2Credentials } from "./codexHome.ts";
 import { renderFailure } from "./failureBody.ts";
@@ -164,8 +167,8 @@ export const PLUGINS_INACTIVE_MARKER = "OpenCode's plugins did not finish activa
 
 /**
  * Runs `params.run` until V2 stops refusing it for plugins still activating, for up to
- * `PLUGIN_ACTIVATION_MS`. The server waits 5s for activation before each refusal, so the
- * deadline is wall-clock rather than a count: a capture's attempts are whole new processes.
+ * `PLUGIN_ACTIVATION_MS`. The server waits 5s for activation before each refusal, and a V1
+ * capture's attempt is a whole new process, so the deadline is wall-clock rather than a count.
  */
 export function awaitPluginActivation<T>(params: {
   name: string;
@@ -199,57 +202,108 @@ export function awaitPluginActivation<T>(params: {
 class PluginsActivating extends Error {}
 
 async function readModels(params: { cliPath: string; tmpdir: string }): Promise<Set<string>> {
-  // a runner that ran out the deadline in the baseline capture will not activate in the next one.
-  if (failure?.includes(PLUGINS_INACTIVE_MARKER)) return new Set();
+  // a runner that ran out the deadline in the baseline capture will not activate in the next one,
+  // nor bind a server it could not bind then.
+  if (
+    [PLUGINS_INACTIVE_MARKER, SERVE_BIND_TIMEOUT_MARKER].some((marker) => failure?.includes(marker))
+  )
+    return new Set();
   const env = { ...process.env, ...openCodeHomeEnv(params.tmpdir) };
   syncOpenCodeCredentials({ cliPath: params.cliPath, env, capture: true });
-  // without --standalone, V2 starts a detached `serve --service` daemon that outlives the command.
-  const args = opencodeGeneration() === 2 ? ["models", "--standalone"] : ["models"];
-  const stdout = await yes.try(
-    awaitPluginActivation({
-      name: "opencode models",
-      isRefusal: (error) => error instanceof PluginsActivating,
-      run: async () => {
-        // spawnSync, not execFileSync: we want opencode's stderr as a value rather
-        // than a throw, and `stdio` keeps it out of the job log (execFileSync leaks
-        // it to the parent, so a config error printed once per capture).
-        const result = spawnSync(params.cliPath, args, {
-          encoding: "utf-8",
-          timeout: 30_000,
-          // `models` exits mid plugin-dependency install, leaving its flock under XDG_STATE_HOME; shared
-          // with the server, that lock held `session.create` until it went stale at 60s (#1513).
-          env: { ...env, XDG_STATE_HOME: join(params.tmpdir, ".local", "state-introspection") },
-          stdio: ["ignore", "pipe", "pipe"],
-        });
-        if (result.status === 0) return result.stdout;
-        // a timeout or spawn failure kills the child before it writes stderr, so
-        // `result.error` carries the only reason there is. without folding it in,
-        // `failure` stays undefined and the empty set reaches validateAgentApiKey
-        // as a bare "you have no key" verdict for what is really a runner problem.
-        const stderr = (result.stderr ?? "").replace(ANSI_PATTERN, "").trim();
-        const reason = stderr || result.error?.message;
-        log.debug(`» \`opencode models\` failed (${result.status}): ${reason}`);
-        // the same refusal `requireGate` retries on the server path; a config error stays fatal (#1658).
-        // a probe that ran out its 30s on a slow runner gets the same retries; a killed one holds up nothing (#1862)
-        const timedOut =
-          result.error !== undefined && "code" in result.error && result.error.code === "ETIMEDOUT";
-        throw stderr.startsWith("ServiceUnavailableError") || timedOut
-          ? new PluginsActivating(reason)
-          : new Error(reason);
-      },
-    })
+  const probe = {
+    cliPath: params.cliPath,
+    // `models` exits mid plugin-dependency install, leaving its flock under XDG_STATE_HOME; shared
+    // with the server, that lock held `session.create` until it went stale at 60s (#1513).
+    env: { ...env, XDG_STATE_HOME: join(params.tmpdir, ".local", "state-introspection") },
+  };
+  const listed = await yes.try(
+    opencodeGeneration() === 2 ? listServedModels(probe) : listCliModels(probe)
   );
-  if (stdout instanceof Error) {
-    failure = stdout.message;
+  if (listed instanceof Error) {
+    failure = listed.message;
     return new Set();
   }
   failure = undefined;
-  return new Set(
-    stdout
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean)
-  );
+  return new Set(listed);
+}
+
+/**
+ * V2's models, from one server asked until its plugins finish activating. `models --standalone`
+ * boots a private server per call, so on a slow runner every retry restarted activation (#1867).
+ */
+async function listServedModels(params: {
+  cliPath: string;
+  env: NodeJS.ProcessEnv;
+}): Promise<string[]> {
+  const password = randomBytes(24).toString("base64url");
+  const server = await bootOpencodeServer({
+    cliPath: params.cliPath,
+    env: { ...params.env, OPENCODE_PASSWORD: password },
+    cwd: process.cwd(),
+    verbose: false,
+  });
+  try {
+    const client = OpenCode.make({
+      baseUrl: server.baseUrl,
+      headers: { authorization: `Basic ${btoa(`opencode:${password}`)}` },
+    });
+    const location = { directory: process.cwd() };
+    // a hung startup is real (#1681), and nothing else would end one before the job's timeout
+    const signal = AbortSignal.timeout(PLUGIN_ACTIVATION_MS);
+    const models = await awaitPluginActivation({
+      name: "opencode models",
+      run: () => client.model.list({ location }, { signal }),
+      isRefusal: (error) =>
+        signal.aborted || (isServiceUnavailableError(error) && error.service === "plugin"),
+    });
+    return models.data.map((model) => `${model.providerID}/${model.id}`);
+  } catch (error) {
+    // a 500 names only a ref; the cause is in the server's own log line
+    throw new Error(
+      withServerStderr(error instanceof Error ? error.message : String(error), server.recentStderr)
+    );
+  } finally {
+    await server.close();
+  }
+}
+
+/** V1's `opencode models`, one process per attempt. */
+async function listCliModels(params: {
+  cliPath: string;
+  env: NodeJS.ProcessEnv;
+}): Promise<string[]> {
+  const stdout = await awaitPluginActivation({
+    name: "opencode models",
+    isRefusal: (error) => error instanceof PluginsActivating,
+    run: async () => {
+      // spawnSync, not execFileSync: we want opencode's stderr as a value rather
+      // than a throw, and `stdio` keeps it out of the job log (execFileSync leaks
+      // it to the parent, so a config error printed once per capture).
+      const result = spawnSync(params.cliPath, ["models"], {
+        encoding: "utf-8",
+        timeout: 30_000,
+        env: params.env,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      if (result.status === 0) return result.stdout;
+      // a timeout or spawn failure kills the child before it writes stderr, so
+      // `result.error` carries the only reason there is. without folding it in,
+      // `failure` stays undefined and the empty set reaches validateAgentApiKey
+      // as a bare "you have no key" verdict for what is really a runner problem.
+      const stderr = (result.stderr ?? "").replace(ANSI_PATTERN, "").trim();
+      const reason = stderr || result.error?.message;
+      log.debug(`» \`opencode models\` failed (${result.status}): ${reason}`);
+      // a config error stays fatal (#1658).
+      // a probe that ran out its 30s on a slow runner gets the same retries; a killed one holds up nothing (#1862)
+      const timedOut =
+        result.error !== undefined && "code" in result.error && result.error.code === "ETIMEDOUT";
+      throw timedOut ? new PluginsActivating(reason) : new Error(reason);
+    },
+  });
+  return stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 /**
