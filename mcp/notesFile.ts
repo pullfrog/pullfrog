@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import { type } from "arktype";
-import { notesDir } from "../utils/learnings.ts";
+import { LEARNINGS_BUDGET, notesDir } from "../utils/learnings.ts";
 import { openedPath } from "./readFile.ts";
 import type { ToolContext } from "./server.ts";
 import { execute, tool } from "./shared.ts";
@@ -68,11 +68,18 @@ export function EditNotesFileTool(ctx: ToolContext) {
         ) {
           throw new Error(`${params.path} is no longer the file Pullfrog seeded`);
         }
-        const text = replaceOnce({
-          text: readFileSync(fd, "utf8"),
-          old: params.old,
-          new: params.new,
-        });
+        const current = readFileSync(fd, "utf8");
+        const text = replaceOnce({ text: current, old: params.old, new: params.new });
+        // the reflection that cuts an over-budget file adds nothing: one appended its rewrite beside the original
+        const cutting =
+          params.path === state.learningsFilePath &&
+          state.learningsReflected &&
+          (state.learningsSeed?.length ?? 0) > LEARNINGS_BUDGET;
+        if (cutting && current.length > LEARNINGS_BUDGET && text.length > current.length) {
+          throw new Error(
+            `the learnings file is over its ${LEARNINGS_BUDGET}-char budget, so an edit may only shorten it: to rewrite it, pass the whole file as \`old\``
+          );
+        }
         ftruncateSync(fd);
         writeSync(fd, text, 0);
       } finally {
