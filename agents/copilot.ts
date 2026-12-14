@@ -31,6 +31,7 @@ import { AGENT_ACTIVITY_TIMEOUT_MS, getIdleMs, markActivity } from "../utils/act
 import { log } from "../utils/cli.ts";
 import { installFromNpmTarball } from "../utils/install.ts";
 import { notesDir } from "../utils/learnings.ts";
+import { LOCAL_TOKEN_ENV } from "../utils/localAuth.ts";
 import { resolveRunEffort } from "../utils/runEffort.ts";
 import { filterEnv, proxyEnv } from "../utils/secrets.ts";
 import { addSkill, installBundledSkills } from "../utils/skills.ts";
@@ -281,7 +282,15 @@ function writeMcpConfig(ctx: AgentRunContext, repoServers: McpServers): string {
       ...repoServers,
       // loaded up front: deferred tools sit behind a tool search, which the model skipped on
       // claude-code and called our tools without their schemas (see `alwaysLoad` in claude.ts)
-      [pullfrogMcpName]: { type: "http", url: ctx.mcpServerUrl, tools: ["*"], deferTools: "never" },
+      // the token stays in the CLI's env, since this file sits in tmpdir where the shell can read
+      // it. Copilot leaves a `${VAR}` listed in `--secret-env-vars` unexpanded, so it can't go there
+      [pullfrogMcpName]: {
+        type: "http",
+        url: ctx.mcpServerUrl,
+        headers: { Authorization: `Bearer \${${LOCAL_TOKEN_ENV}}` },
+        tools: ["*"],
+        deferTools: "never",
+      },
     },
   };
   writeFileSync(path, JSON.stringify(config), { mode: 0o600 });
@@ -627,6 +636,7 @@ export const copilot = agent({
       COPILOT_AUTO_UPDATE: "false",
       COPILOT_PLUGIN_DIR_ONLY: "true",
       [COPILOT_TOKEN_ENV]: credential.token,
+      [LOCAL_TOKEN_ENV]: ctx.mcpToken,
       GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
       PWD: process.cwd(),
     };
