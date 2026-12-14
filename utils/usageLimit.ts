@@ -22,6 +22,7 @@ export async function reportUsageLimit(ctx: ReportCtx, error: unknown): Promise<
   const known = resets.flatMap((reset) => (reset ? [reset.getTime()] : []));
   const resetAt = known.length ? new Date(Math.min(...known)).toISOString() : undefined;
   log.info(`» the run hit a usage limit${resetAt ? ` that resets at ${resetAt}` : ""}`);
+  ctx.toolState.usageLimited = true;
   await patchWorkflowRunFields(ctx, { usageLimited: true, limitResetAt: resetAt });
 }
 

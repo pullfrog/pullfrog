@@ -6,6 +6,7 @@ import { countOutstandingPullfrogThreads } from "./outstandingThreads.ts";
 import {
   APPROVAL_CHECK_NAME,
   createTerminalRunStatusCheck,
+  failedRunConclusion,
   finalizeRunStatusCheck,
   GITHUB_ACTIONS_APP_SLUG,
   parseCheckRunId,
@@ -49,7 +50,13 @@ export async function reportStatusChecks(
   const checkRunId = parseCheckRunId(ctx.payload.checkRun);
   if (checkRunId === undefined && !ctx.payload.runStatusCheck && !ctx.payload.approvalCheck) return;
 
-  const conclusion: RunStatusCheckConclusion = params.runSucceeded ? "success" : "failure";
+  const usageLimited = ctx.toolState.usageLimited === true;
+  const conclusion: RunStatusCheckConclusion = params.runSucceeded
+    ? "success"
+    : failedRunConclusion({
+        usageLimited,
+        failCheckOnUsageLimit: ctx.payload.failCheckOnUsageLimit,
+      });
   const detailsUrl = ctx.runId
     ? `https://github.com/${ctx.repo.owner}/${ctx.repo.name}/actions/runs/${ctx.runId}`
     : undefined;
@@ -72,6 +79,7 @@ export async function reportStatusChecks(
     detailsUrl,
     reviewUrl: approval?.url,
     note,
+    usageLimited,
   };
 
   if (checkRunId !== undefined) {

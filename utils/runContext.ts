@@ -86,6 +86,9 @@ export interface RepoSettings {
   // true posts the `pullfrog-approval` verdict check. off by default — it is a merge
   // gate, so it must never turn itself on.
   approvalCheck: boolean;
+  // true fails the `pullfrog` check when a usage limit stops the run; off posts it neutral,
+  // which a required check passes. see wiki/limit-retry.md.
+  failCheckOnUsageLimit: boolean;
   modeInstructions: Record<string, string>;
   learnings: string | null;
   learningsHeadings: LearningsHeading[];
@@ -177,6 +180,7 @@ const defaultSettings: RepoSettings = {
   progressComments: true,
   statusChecks: true,
   approvalCheck: false,
+  failCheckOnUsageLimit: false,
   modeInstructions: {},
   learnings: null,
   learningsHeadings: [],

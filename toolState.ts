@@ -315,6 +315,8 @@ export interface ToolState {
   skippedLimit?: SubscriptionLimit | undefined;
   /** when the usage window that refused the agent reopens, as the agent reported it. */
   limitResetAt?: Date | undefined;
+  /** the run died on a usage limit, as `reportUsageLimit` classified it. */
+  usageLimited?: boolean | undefined;
   /**
    * a `PATCH /api/workflow-run/:id` came back 404 — Pullfrog neither claimed a
    * reservation for the run nor recorded it as a custom run, which is permanent for

@@ -68,6 +68,18 @@ export type RunStatusCheckConclusion =
   | "skipped";
 
 /**
+ * A failed run's conclusion. A usage limit says nothing about the change, so a run it stopped is
+ * `neutral`, which a required check passes, unless the repo turned on `failCheckOnUsageLimit`.
+ * The action and the server's close-out both decide through this. see wiki/limit-retry.md.
+ */
+export function failedRunConclusion(params: {
+  usageLimited: boolean;
+  failCheckOnUsageLimit: boolean;
+}): RunStatusCheckConclusion {
+  return params.usageLimited && !params.failCheckOnUsageLimit ? "neutral" : "failure";
+}
+
+/**
  * Parse the on-the-wire `{ id: string }` shape (the form carried in `JsonPayload`) into
  * a check-run id. Mirrors `parseProgressComment` — returns undefined when the id isn't a
  * positive integer so callers can short-circuit cleanly.
@@ -194,6 +206,12 @@ const TERMINAL_OUTPUT: Record<RunStatusCheckConclusion, { title: string; summary
   },
 };
 
+const USAGE_LIMIT_OUTPUT = {
+  title: "Pullfrog hit a usage limit",
+  summary:
+    "The run stopped on the model provider's usage limit. If the provider says when the limit resets, Pullfrog re-runs a stopped review after that.",
+};
+
 /**
  * Terminal output for a conclusion. A non-success links the run logs first — that is what a
  * failed check is for — then the review, and only then the console deep-link, so the off
@@ -206,8 +224,9 @@ function terminalOutput(params: {
   detailsUrl: string | undefined;
   reviewUrl: string | undefined;
   note: string | undefined;
+  usageLimited: boolean | undefined;
 }): { title: string; summary: string } {
-  const base = TERMINAL_OUTPUT[params.conclusion];
+  const base = params.usageLimited ? USAGE_LIMIT_OUTPUT : TERMINAL_OUTPUT[params.conclusion];
   // `details_url` can only carry one destination, so the rest go here — the summary is
   // rendered markdown in the check's detail panel. (Check-run `actions` are NOT links:
   // they are buttons that fire `check_run.requested_action`, so they cannot navigate.)
@@ -299,6 +318,8 @@ export async function finalizeRunStatusCheck(params: {
   reviewUrl?: string | undefined;
   /** the run's own final report, shown on success when nothing else carries it. */
   note?: string | undefined;
+  /** the run stopped on a usage limit, which gets its own title and summary. */
+  usageLimited?: boolean | undefined;
 }): Promise<string> {
   const updateParams: UpdateCheckRunParams = {
     owner: params.owner,
@@ -313,6 +334,7 @@ export async function finalizeRunStatusCheck(params: {
       detailsUrl: params.detailsUrl,
       reviewUrl: params.reviewUrl,
       note: params.note,
+      usageLimited: params.usageLimited,
     }),
   };
   if (params.detailsUrl) updateParams.details_url = params.detailsUrl;
@@ -338,6 +360,7 @@ export async function createTerminalRunStatusCheck(params: {
   detailsUrl: string | undefined;
   reviewUrl?: string | undefined;
   note?: string | undefined;
+  usageLimited?: boolean | undefined;
 }): Promise<void> {
   const createParams: CreateCheckRunParams = {
     owner: params.owner,
@@ -353,6 +376,7 @@ export async function createTerminalRunStatusCheck(params: {
       detailsUrl: params.detailsUrl,
       reviewUrl: params.reviewUrl,
       note: params.note,
+      usageLimited: params.usageLimited,
     }),
   };
   if (params.detailsUrl) createParams.details_url = params.detailsUrl;

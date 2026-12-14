@@ -163,6 +163,7 @@ export type {
 export {
   APPROVAL_CHECK_NAME,
   createRunStatusCheck,
+  failedRunConclusion,
   finalizeRunStatusCheck,
   RUN_STATUS_CHECK_NAME,
   runStatusCheckNeedsFinalizing,

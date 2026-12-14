@@ -458,6 +458,9 @@ export function resolvePayload(
     // this can only ever turn the check ON, never off, so no existing user loses it.
     approvalCheck: repoSettings.approvalCheck || inputs.status_checks === "enabled",
 
+    // a run stopped by a usage limit posts the `pullfrog` check neutral unless this is on.
+    failCheckOnUsageLimit: repoSettings.failCheckOnUsageLimit,
+
     // temporary progress chrome. the workflow input is the source of truth when
     // set (mirrors `push`); otherwise the repo setting decides. defaults to true.
     progressComments:
