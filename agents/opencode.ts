@@ -158,7 +158,13 @@ function buildSecurityConfig(ctx: AgentRunContext, model: string | undefined): O
       // while the server kept working, which is half of #1171. the tool now
       // enforces its own deadline and always answers, so waiting for that
       // answer beats aborting into a retry.
-      [pullfrogMcpName]: { type: "remote", url: ctx.mcpServerUrl, timeout: 660_000 },
+      // the config reaches opencode only in its env, which the agent's shell cannot read
+      [pullfrogMcpName]: {
+        type: "remote",
+        url: ctx.mcpServerUrl,
+        headers: { authorization: `Bearer ${ctx.mcpToken}` },
+        timeout: 660_000,
+      },
     },
     agent: (() => {
       const cfg = buildReviewerAgentConfig(model);

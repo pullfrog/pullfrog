@@ -38,6 +38,7 @@
  * inside `ctx.tmpdir` (where `--settings` can find it) and survives bundle
  * minification.
  */
+import { LOCAL_TOKEN_ENV } from "../utils/localAuth.ts";
 
 /**
  * Source written to `<ctx.tmpdir>/pullfrog-pretool-gate.mjs`. Plain ESM,
@@ -67,6 +68,7 @@ export function buildClaudePretoolGateSource(deniedTools: readonly string[]): st
 const SUBAGENT_DENIED_TOOLS = new Set(${JSON.stringify(deniedTools)});
 const MCP_PREFIX = "mcp__pullfrog__";
 const GATE_URL = process.env.PULLFROG_GATE_URL || "";
+const GATE_TOKEN = process.env.${LOCAL_TOKEN_ENV} || "";
 
 function refuse(message) {
   process.stderr.write(message + "\\n");
@@ -78,6 +80,7 @@ async function timeRefusal(query) {
   if (!GATE_URL) return "";
   try {
     const res = await fetch(GATE_URL + "/pretool?" + new URLSearchParams(query), {
+      headers: { authorization: "Bearer " + GATE_TOKEN },
       signal: AbortSignal.timeout(3000),
     });
     const body = await res.json();

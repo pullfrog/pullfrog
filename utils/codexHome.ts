@@ -371,10 +371,13 @@ export function installXaiAuth(): InstalledXaiAuth | null {
   return { authPath, originalRefresh: body.tokens.refresh_token };
 }
 
-/** a fresh dir for an `ask_model` credential file. in CI it sits under the bootstrapped data dir the MCP shell cannot see. */
-export function askModelPrivateDir(): string | null {
+/**
+ * a fresh dir for a credential file. in CI it sits under the bootstrapped data dir the MCP shell
+ * cannot see, the one place a run keeps a secret on disk; null on a runner that cannot make it.
+ */
+export function privateSecretDir(prefix: string): string | null {
   const base = process.env.CI === "true" ? resolveDataHome() : tmpdir();
-  return base ? mkdtempSync(join(base, "ask-model-")) : null;
+  return base ? mkdtempSync(join(base, `${prefix}-`)) : null;
 }
 
 /**
@@ -391,7 +394,7 @@ export function installPrivateSubscription(input: {
   const xai = codex ? null : parseXaiAuthBody(input.value);
   const body = codex ?? xai;
   if (!body || (codex && isRejectedChain(codex)) || (xai && isXaiRejectedChain(xai))) return null;
-  const dataHome = askModelPrivateDir();
+  const dataHome = privateSecretDir("ask-model");
   if (!dataHome) return null;
   maskTokens(body.tokens);
   const opencodeDir = join(dataHome, "opencode");

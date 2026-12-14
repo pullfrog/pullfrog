@@ -42,6 +42,7 @@ import { preflightClaudeSubscription } from "../utils/claudeSubscription.ts";
 import { formatJsonValue, log } from "../utils/cli.ts";
 import { PULLFROG_DATA_DIR } from "../utils/codexHome.ts";
 import { installFromNpmTarball } from "../utils/install.ts";
+import { LOCAL_TOKEN_ENV } from "../utils/localAuth.ts";
 import { findProviderErrorMatch } from "../utils/providerErrors.ts";
 import { resolveRunEffort } from "../utils/runEffort.ts";
 import { trustedBinary } from "../utils/sandbox.ts";
@@ -57,7 +58,7 @@ import {
 import { ThinkingTimer } from "../utils/timer.ts";
 import type { TodoTracker } from "../utils/todoTracking.ts";
 import { getDevDependencyVersion } from "../utils/version.ts";
-import { applyClaudeVertexEnv, SECRET_HOME_SUBDIR } from "../utils/vertex.ts";
+import { applyClaudeVertexEnv } from "../utils/vertex.ts";
 import {
   buildClaudePretoolGateSettings,
   buildClaudePretoolGateSource,
@@ -169,6 +170,8 @@ function writeMcpConfig(ctx: AgentRunContext): string {
         [pullfrogMcpName]: {
           type: "http",
           url: ctx.mcpServerUrl,
+          // claude expands it from its env: the agent's shell can read this file
+          headers: { Authorization: `Bearer \${${LOCAL_TOKEN_ENV}}` },
           timeout: 660_000,
           alwaysLoad: true,
         },
@@ -996,8 +999,7 @@ const MANAGED_SETTINGS_PATH = `${MANAGED_SETTINGS_DIR}/managed-settings.json`;
 //
 // permissions.deny blocks native tools (Read, Grep, Edit, Glob) from accessing /proc and /sys,
 // the git surfaces (blanket Edit(.git/**) write deny + narrow .git/config read deny — see
-// nativeFsDenies.ts), and the secret dirs in CLAUDE_SECRET_DENY_PATTERNS (codex auth dir, vertex
-// creds dir).
+// nativeFsDenies.ts), and the secret dir in CLAUDE_SECRET_DENY_PATTERNS (every on-disk credential).
 // sandbox.filesystem.denyRead blocks the Bash tool sandbox from reading those paths.
 // allowManagedPermissionRulesOnly prevents malicious PRs from adding allow rules that override
 // our deny rules — safe in CI because --dangerously-skip-permissions makes allow/ask irrelevant.
@@ -1041,7 +1043,7 @@ function buildStopHookScript(): string {
     `url="\${${STOP_HOOK_GATE_URL_ENV}:-}"`,
     'if [ -z "$url" ]; then exit 0; fi',
     "cat >/dev/null",
-    'response=$(curl -fsS --max-time 30 "$url/gates" 2>/dev/null || printf \'{"block":false}\')',
+    `response=$(${gateCurl("30", "gates")} || printf '{"block":false}')`,
     'block=$(printf "%s" "$response" | jq -r ".block // false")',
     'if [ "$block" != "true" ]; then exit 0; fi',
     'reason=$(printf "%s" "$response" | jq -r ".reason // \\"\\"")',
@@ -1065,12 +1067,17 @@ function buildPosttoolHookScript(): string {
     'if [ -z "$url" ]; then exit 0; fi',
     'agent=$(jq -r ".agent_id // \\"\\"")',
     'if [ -n "$agent" ]; then exit 0; fi',
-    "response=$(curl -fsS --max-time 15 \"$url/posttool\" 2>/dev/null || printf '{}')",
+    `response=$(${gateCurl("15", "posttool")} || printf '{}')`,
     'context=$(printf "%s" "$response" | jq -r ".context // \\"\\"")',
     'if [ -z "$context" ]; then exit 0; fi',
     'jq -n --arg context "$context" \'{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $context}}\'',
     "",
   ].join("\n");
+}
+
+/** a gate request whose token reaches curl on stdin, from the `printf` builtin: never on an argv */
+function gateCurl(maxTime: string, path: string): string {
+  return `printf 'header = "authorization: Bearer %s"\\n' "\${${LOCAL_TOKEN_ENV}:-}" | curl -fsS --max-time ${maxTime} --config - "$url/${path}" 2>/dev/null`;
 }
 
 /** a hook entry for one of the run's scripts: it finds it under `HOME`, the run's tmpdir, and does
@@ -1079,8 +1086,8 @@ function hookCommand(file: string, runner: string): string {
   return `f="$HOME/${file}"; [ -f "$f" ] || exit 0; exec ${runner}"$f"`;
 }
 
-/** every run's secret dirs, at any home: `PULLFROG_DATA_DIR` (codex auth) and the Vertex key dir */
-const CLAUDE_SECRET_DENY_PATTERNS = [`/${PULLFROG_DATA_DIR}`, `//**/${SECRET_HOME_SUBDIR}`];
+/** `PULLFROG_DATA_DIR`, where every run keeps every credential it writes to disk */
+const CLAUDE_SECRET_DENY_PATTERNS = [`/${PULLFROG_DATA_DIR}`];
 
 /**
  * The permission boundary itself, minus the two `allowManaged*Only` policy
@@ -1387,6 +1394,7 @@ export const claude = agent({
       ...process.env,
       ...homeEnv,
       PWD: repoDir,
+      [LOCAL_TOKEN_ENV]: ctx.mcpToken,
     };
     // Claude Code caps this at its detected model window: 200K stays 200K, while 1M uses 500K.
     // Keep operator overrides; revalidate this when the pinned CLI or model windows change.

@@ -168,6 +168,8 @@ export interface AgentRunContext {
   deadlineAt?: number | undefined;
   resolvedModel?: string | undefined;
   mcpServerUrl: string;
+  /** the bearer token the MCP and gate servers take, handed to the harness in `LOCAL_TOKEN_ENV` only. */
+  mcpToken: string;
   tmpdir: string;
   /**
    * canonical bare names of state-mutating MCP tools the subagent gate must

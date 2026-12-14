@@ -1,8 +1,7 @@
-import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { VERTEX_MODEL_ID_ENV } from "../models.ts";
+import { PULLFROG_DATA_DIR, privateSecretDir } from "./codexHome.ts";
 import { maskSecret } from "./secretCommands.ts";
 
 export const VERTEX_SERVICE_ACCOUNT_JSON_ENV = "VERTEX_SERVICE_ACCOUNT_JSON";
@@ -41,16 +40,6 @@ export function readProjectIdFromVertexServiceAccountJson(): string | undefined 
   }
 }
 
-/** where under its home a run keeps its Vertex key; Claude's host-wide deny rules cover it at any home. */
-export const SECRET_HOME_SUBDIR = ".pullfrog/secrets";
-
-function createSecretDir(): string {
-  const base = process.env.PULLFROG_SECRET_HOME || process.env.HOME || homedir();
-  const secretDir = join(base, SECRET_HOME_SUBDIR, randomUUID());
-  mkdirSync(secretDir, { recursive: true, mode: 0o700 });
-  return secretDir;
-}
-
 export function materializeVertexCredentials(params: {
   model: string | undefined;
 }): VertexCredentials | undefined {
@@ -61,7 +50,13 @@ export function materializeVertexCredentials(params: {
   // a workflow `env:` value is masked only when its name ends in a sensitive suffix, and `_JSON` doesn't
   maskSecret(blob);
 
-  const secretDir = createSecretDir();
+  const secretDir = privateSecretDir("vertex");
+  if (!secretDir) {
+    throw new Error(
+      `Google Vertex AI needs \`${PULLFROG_DATA_DIR}\`, where Pullfrog keeps \`${VERTEX_SERVICE_ACCOUNT_JSON_ENV}\` out of the agent's reach, ` +
+        "and creating it needs passwordless `sudo` on this runner. Allow it for the runner user, or use a GitHub-hosted runner."
+    );
+  }
   const credentialsPath = join(secretDir, "vertex-sa.json");
   writeFileSync(credentialsPath, blob, { mode: 0o600 });
   process.env[GOOGLE_APPLICATION_CREDENTIALS_ENV] = credentialsPath;

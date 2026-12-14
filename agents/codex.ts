@@ -67,6 +67,7 @@ import { installCodexHome } from "../utils/codexHome.ts";
 import type { OAuthWriteback } from "../utils/codexRefreshDetect.ts";
 import { installFromNpmTarball } from "../utils/install.ts";
 import { notesDir } from "../utils/learnings.ts";
+import { LOCAL_TOKEN_ENV } from "../utils/localAuth.ts";
 import { readCustomHeaders } from "../utils/normalizeEnv.ts";
 import { OAUTH_WRITEBACK_STATE } from "../utils/oauthWriteback.ts";
 import { findProviderErrorMatch } from "../utils/providerErrors.ts";
@@ -290,6 +291,9 @@ function securityOverrideFlags(params: {
     // learnings to whoever it names.
     "-c",
     `mcp_servers.${pullfrogMcpName}.url=${JSON.stringify(params.mcpServerUrl)}`,
+    // the token itself stays in codex's env, out of every argv and file
+    "-c",
+    `mcp_servers.${pullfrogMcpName}.bearer_token_env_var=${JSON.stringify(LOCAL_TOKEN_ENV)}`,
     "-c",
     `mcp_servers.${pullfrogMcpName}.${APPROVAL_MODE_KEY}=${JSON.stringify("approve")}`,
     "-c",
@@ -606,6 +610,7 @@ function writeCodexConfig(params: {
     "",
     `[mcp_servers.${pullfrogMcpName}]`,
     `url = ${JSON.stringify(params.ctx.mcpServerUrl)}`,
+    `bearer_token_env_var = ${JSON.stringify(LOCAL_TOKEN_ENV)}`,
     // codex's default MCP approval mode PROMPTS for anything it can't read as
     // read-only, and a `codex exec` run has nobody to answer — the call comes
     // back "user cancelled MCP tool call" and the agent silently accomplishes
@@ -1132,6 +1137,7 @@ export const codex = agent({
       CODEX_HOME: codexHome,
       GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
       PWD: process.cwd(),
+      [LOCAL_TOKEN_ENV]: ctx.mcpToken,
     };
     // codex authenticates from `CODEX_API_KEY`, NOT `OPENAI_API_KEY` —
     // `read_codex_api_key_from_env` is the only env path into `CodexAuth`, and a

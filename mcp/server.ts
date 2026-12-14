@@ -7,6 +7,7 @@ import type { Mode } from "../modes.ts";
 import type { ToolState } from "../toolState.ts";
 import { closeBrowserDaemon } from "../utils/browser.ts";
 import type { GitHubAppPermissions, OctokitWithPlugins } from "../utils/github.ts";
+import { isAuthorized, type McpEndpoint, newLocalToken } from "../utils/localAuth.ts";
 import type { ResolvedPayload } from "../utils/payload.ts";
 import type { AccountPlan } from "../utils/runContext.ts";
 import type { RunRepo } from "../utils/runContextData.ts";
@@ -261,9 +262,8 @@ export function buildOrchestratorTools(
   return tools;
 }
 
-type McpStartResult = {
+type McpStartResult = McpEndpoint & {
   server: FastMCP;
-  url: string;
   port: number;
 };
 
@@ -272,7 +272,13 @@ async function tryStartMcpServer(
   tools: PullfrogTool[],
   port: number
 ): Promise<McpStartResult | null> {
-  const server = new FastMCP({ name: pullfrogMcpName, version: "0.0.1" });
+  const token = newLocalToken();
+  const server = new FastMCP({
+    name: pullfrogMcpName,
+    version: "0.0.1",
+    // a refusal here is the 401 every request without the token gets
+    authenticate: async (request) => (isAuthorized(request, token) ? {} : undefined),
+  });
   addTools(ctx, server, tools);
   if (ctx.agentId === "codex" && ctx.payload.codexSubagents) {
     const mutating = new Set(tools.filter((tool) => tool.mutates).map((tool) => tool.name));
@@ -289,7 +295,7 @@ async function tryStartMcpServer(
       },
     });
     const url = `http://${mcpHost}:${port}${mcpEndpoint}`;
-    return { server, url, port };
+    return { server, url, port, token };
   } catch (error) {
     if (!isAddressInUse(error)) {
       throw error;
@@ -365,7 +371,7 @@ type McpHttpServerOptions = {
 export async function startMcpHttpServer(
   ctx: ToolContext,
   options?: McpHttpServerOptions
-): Promise<{ url: string; toolNames: string[]; [Symbol.asyncDispose]: () => Promise<void> }> {
+): Promise<McpEndpoint & { toolNames: string[]; [Symbol.asyncDispose]: () => Promise<void> }> {
   const tools = buildOrchestratorTools(ctx, options?.outputSchema);
   const startResult = await selectMcpPort(ctx, tools);
   // an `ask_model` process gets what an in-process subagent gets, minus further asks. a server of its
@@ -377,11 +383,12 @@ export async function startMcpHttpServer(
           tools.filter((registered) => !registered.mutates && registered.name !== "ask_model")
         )
       : undefined;
-  ctx.askModels.mcpUrl = askServer?.url;
+  ctx.askModels.mcp = askServer && { url: askServer.url, token: askServer.token };
 
   let disposed = false;
   return {
     url: startResult.url,
+    token: startResult.token,
     // the names actually registered, handed back so the prompt can be checked
     // against them rather than against a second derivation. see
     // assertPromptToolRefs.

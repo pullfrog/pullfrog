@@ -35,6 +35,7 @@ import { createServer, type ServerResponse } from "node:http";
 import { watchdogBudgetMs } from "../utils/activity.ts";
 import { readChatInbox, renderChatMessages, reportsToChat } from "../utils/chatSession.ts";
 import { log } from "../utils/cli.ts";
+import { isAuthorized } from "../utils/localAuth.ts";
 import { buildPostRunPrompt, buildReflectionPrompt, collectPostRunIssues } from "./postRun.ts";
 import { REVIEWER_AGENT_NAME } from "./reviewer.ts";
 import {
@@ -169,6 +170,11 @@ export async function startGateServer(ctx: AgentRunContext): Promise<GateServerH
   const server = createServer((req, res) => {
     void (async () => {
       const path = req.url?.split("?")[0];
+      if (!isAuthorized(req, ctx.mcpToken)) {
+        log.info("» gate-server: refused a request without the run's token");
+        res.writeHead(401).end();
+        return;
+      }
       if (
         req.method !== "GET" ||
         (path !== "/gates" && path !== "/pretool" && path !== "/posttool")

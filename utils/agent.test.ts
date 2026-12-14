@@ -1,6 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveAgent, resolveModel } from "./agent.ts";
 import { cleanupVertexCredentials, materializeVertexCredentials } from "./vertex.ts";
@@ -21,7 +19,7 @@ const STRIPPED = [
   /^VERTEX_SERVICE_ACCOUNT_JSON$/,
   /^VERTEX_LOCATION$/,
   /^VERTEX_MODEL_ID$/,
-  /^PULLFROG_SECRET_HOME$/,
+  /^CI$/,
   /^PULLFROG_MODEL$/,
   /^PULLFROG_AGENT$/,
 ];
@@ -170,29 +168,24 @@ describe("resolveModel", () => {
 });
 
 describe("materializeVertexCredentials", () => {
-  it("writes service-account JSON outside tmpdir and defaults project from project_id", () => {
-    const dir = mkdtempSync(join(tmpdir(), "vertex-creds-test-"));
+  it("writes service-account JSON into a private dir and defaults project from project_id", () => {
     process.env.VERTEX_MODEL_ID = "claude-opus-4-1@20250805";
-    process.env.PULLFROG_SECRET_HOME = dir;
     process.env.VERTEX_SERVICE_ACCOUNT_JSON = JSON.stringify({
       project_id: "test-project",
       client_email: "pullfrog@test-project.iam.gserviceaccount.com",
     });
 
-    try {
-      const credentials = materializeVertexCredentials({ model: "claude-opus-4-1@20250805" });
+    const credentials = materializeVertexCredentials({ model: "claude-opus-4-1@20250805" });
 
-      if (!credentials) throw new Error("expected vertex credentials");
-      expect(credentials.credentialsPath).toContain(join(dir, ".pullfrog", "secrets"));
-      expect(process.env.GOOGLE_APPLICATION_CREDENTIALS).toBe(credentials.credentialsPath);
-      expect(process.env.GOOGLE_CLOUD_PROJECT).toBe("test-project");
-      expect(readFileSync(credentials.credentialsPath, "utf8")).toBe(
-        process.env.VERTEX_SERVICE_ACCOUNT_JSON
-      );
-      expect(statSync(credentials.credentialsPath).mode & 0o777).toBe(0o600);
-      cleanupVertexCredentials(credentials);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    if (!credentials) throw new Error("expected vertex credentials");
+    expect(process.env.GOOGLE_APPLICATION_CREDENTIALS).toBe(credentials.credentialsPath);
+    expect(process.env.GOOGLE_CLOUD_PROJECT).toBe("test-project");
+    expect(readFileSync(credentials.credentialsPath, "utf8")).toBe(
+      process.env.VERTEX_SERVICE_ACCOUNT_JSON
+    );
+    expect(statSync(credentials.secretDir).mode & 0o777).toBe(0o700);
+    expect(statSync(credentials.credentialsPath).mode & 0o777).toBe(0o600);
+    cleanupVertexCredentials(credentials);
+    expect(existsSync(credentials.secretDir)).toBe(false);
   });
 });

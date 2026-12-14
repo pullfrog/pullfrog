@@ -309,12 +309,10 @@ const SOCKET_CLEANUP = [
 //      robustly covers every code-exec surface an enumerated list would miss
 //      — .git/config, .git/config.worktree, .git/modules/*/config (all carry
 //      core.hooksPath / filter / alias / credential.helper exec vectors),
-//      plus .git/hooks/* and .git/info/attributes. Prevents agent-planted git
-//      filters / hooks from firing in downstream workflow steps (the threat
-//      survives ASKPASS because hooks fire after auth and our $git() uses -c
-//      core.hooksPath to override its own hooks, but downstream `git`
-//      invocations in later steps DON'T get that protection — see
-//      wiki/security.md "Filesystem Sandbox"). CONSEQUENCE: .git/info/exclude
+//      plus .git/hooks/* and .git/info/attributes. Keeps bash from planting git
+//      filters / hooks; later workflow steps stay reachable through the MCP git
+//      tool, which writes .git from its gitWritable sandbox — see
+//      wiki/security.md "Scope and Limitations". CONSEQUENCE: .git/info/exclude
 //      (a legit per-repo ignore file) is now read-only too — accepted, the
 //      narrow earlier bind list left it writable. Does not cover `~/.gitconfig`
 //      or `/etc/gitconfig` — see "Scope and Limitations" in wiki/security.md.

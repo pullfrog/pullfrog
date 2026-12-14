@@ -1080,6 +1080,7 @@ export async function main(): Promise<MainResult> {
       deadlineAt,
       resolvedModel,
       mcpServerUrl: mcpHttpServer.url,
+      mcpToken: mcpHttpServer.token,
       tmpdir,
       subagentDeniedTools,
       instructions,

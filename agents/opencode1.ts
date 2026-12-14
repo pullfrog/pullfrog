@@ -7,6 +7,7 @@
  * Naming note: the SDK's `/v2` subpath is the second generation of opencode's
  * HTTP API inside V1 — nothing to do with OpenCode V2, which is `opencode2.ts`.
  */
+import { randomBytes } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import {
   type AssistantMessage,
@@ -47,6 +48,9 @@ export const opencode1: OpencodeDriver = {
   env: (params) => ({
     OPENCODE_CONFIG_CONTENT: JSON.stringify(params.config),
     OPENCODE_PERMISSION: JSON.stringify(params.sandbox),
+    // unset, serve answers anyone on loopback, the agent's shell included, and its `/pty` runs
+    // commands outside the sandbox with this env
+    OPENCODE_SERVER_PASSWORD: randomBytes(24).toString("base64url"),
   }),
   open,
 };
@@ -105,6 +109,9 @@ async function open(launch: OpencodeLaunch) {
     baseUrl: launch.server.baseUrl,
     directory: launch.repoDir,
     fetch: launch.fetch,
+    headers: {
+      authorization: `Basic ${btoa(`opencode:${launch.env.OPENCODE_SERVER_PASSWORD}`)}`,
+    },
   });
 
   const createStartedAt = Date.now();

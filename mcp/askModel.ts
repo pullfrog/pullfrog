@@ -38,9 +38,10 @@ import {
 } from "../utils/apiKeys.ts";
 import { type CallableModel, callableModels } from "../utils/callableModels.ts";
 import { log } from "../utils/cli.ts";
-import { askModelPrivateDir, installPrivateSubscription } from "../utils/codexHome.ts";
+import { installPrivateSubscription, privateSecretDir } from "../utils/codexHome.ts";
 import { loadStoredCredential } from "../utils/credentialPool.ts";
 import { installFromNpmTarball } from "../utils/install.ts";
+import { LOCAL_TOKEN_ENV, type McpEndpoint } from "../utils/localAuth.ts";
 import type { RunContextData } from "../utils/runContextData.ts";
 import { filterEnvForUntrustedCode, isSensitiveEnvName, proxyEnv } from "../utils/secrets.ts";
 import { SpawnTimeoutError, spawn } from "../utils/subprocess.ts";
@@ -95,7 +96,7 @@ export interface AskModels {
   held: string[];
   access: CredentialAccess | undefined;
   /** the MCP server an ask connects to, set once `startMcpHttpServer` has started it. */
-  mcpUrl?: string | undefined;
+  mcp?: McpEndpoint | undefined;
 }
 
 interface Ask {
@@ -317,6 +318,12 @@ async function credentialValue(ctx: ToolContext, name: string) {
   throw new Error(`${name} is configured but could not be loaded`);
 }
 
+/** the ask server, which `startMcpHttpServer` starts whenever the run has a model to ask */
+function askServer(ctx: ToolContext): McpEndpoint {
+  if (!ctx.askModels.mcp) throw new Error("ask_model's MCP server is not running");
+  return ctx.askModels.mcp;
+}
+
 /** a private HOME, and no credential but the one this call is billed to. */
 function isolatedEnv(ctx: ToolContext) {
   const home = mkdtempSync(join(ctx.tmpdir, "ask-model-"));
@@ -375,7 +382,12 @@ async function askOpenCode(ctx: ToolContext, ask: Ask): Promise<Answer> {
       ...route?.provider,
     },
     mcp: {
-      [pullfrogMcpName]: { type: "remote", url: ctx.askModels.mcpUrl, timeout: 660_000 },
+      [pullfrogMcpName]: {
+        type: "remote",
+        url: askServer(ctx).url,
+        headers: { authorization: `Bearer ${askServer(ctx).token}` },
+        timeout: 660_000,
+      },
     },
   };
   // the run's hook scripts, plugins and PATH tools sit under ctx.tmpdir and run with its full env,
@@ -420,7 +432,7 @@ async function askOpenCode(ctx: ToolContext, ask: Ask): Promise<Answer> {
  * agent shell's sight like a subscription's; the project falls back to the account's own.
  */
 function installVertexAccount(env: Record<string, string | undefined>) {
-  const dir = askModelPrivateDir();
+  const dir = privateSecretDir("ask-model");
   if (!dir) throw new Error("no private directory for the Vertex service account");
   const path = join(dir, "vertex-sa.json");
   writeFileSync(path, process.env[VERTEX_SERVICE_ACCOUNT_JSON_ENV] ?? "", { mode: 0o600 });
@@ -478,11 +490,19 @@ async function askClaude(ctx: ToolContext, ask: Ask): Promise<Answer> {
   });
   const env = isolatedEnv(ctx);
   env.CLAUDE_CODE_OAUTH_TOKEN = ask.value;
+  env[LOCAL_TOKEN_ENV] = askServer(ctx).token;
   const mcpConfig = join(env.HOME ?? "", "mcp.json");
+  // claude expands the token from its env: the agent's shell can read this file
   writeFileSync(
     mcpConfig,
     JSON.stringify({
-      mcpServers: { [pullfrogMcpName]: { type: "http", url: ctx.askModels.mcpUrl } },
+      mcpServers: {
+        [pullfrogMcpName]: {
+          type: "http",
+          url: askServer(ctx).url,
+          headers: { Authorization: `Bearer \${${LOCAL_TOKEN_ENV}}` },
+        },
+      },
     })
   );
   // `--restricted` drops the native tools that run code, confines file tools to the checkout and

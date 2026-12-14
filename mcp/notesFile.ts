@@ -11,7 +11,7 @@ import {
 import { basename, join } from "node:path";
 import { type } from "arktype";
 import { LEARNINGS_BUDGET, notesDir } from "../utils/learnings.ts";
-import { openedPath } from "./readFile.ts";
+import { openedPath } from "./agentReach.ts";
 import type { ToolContext } from "./server.ts";
 import { execute, tool } from "./shared.ts";
 
