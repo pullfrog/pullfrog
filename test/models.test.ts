@@ -121,6 +121,21 @@ const BYOK_ONLY_MODELS = new Set<string>([
   // the same reason for a MiniMax M Plan subscription.
   "minimax-coding-plan/minimax-m4",
   "minimax-coding-plan/minimax-flash",
+  // and for a GitHub Copilot plan, which also picks the Copilot CLI harness.
+  "github-copilot/claude-fable",
+  "github-copilot/claude-opus",
+  "github-copilot/claude-sonnet",
+  "github-copilot/claude-haiku",
+  "github-copilot/gpt-astra",
+  "github-copilot/gpt-sol",
+  "github-copilot/gpt-terra",
+  "github-copilot/gpt-luna",
+  "github-copilot/gemini-pro",
+  "github-copilot/gemini-neon",
+  "github-copilot/gemini-hydrogen",
+  "github-copilot/grok",
+  "github-copilot/mai-code",
+  "github-copilot/mai-code-flash",
   // OpenRouter dropped every LongCat on 2026-11-21.
   "opencode-go/longcat",
 ]);

@@ -9,7 +9,8 @@ import { defineFixture, generateAgentUuids, getAgentOutput, isAgentTimeout } fro
  *   - native tools: OPENCODE_PERMISSION denies external_directory (opencode),
  *     managed-settings.json denies /proc reads (claude)
  *
- * runs with both agents to verify each sandbox independently.
+ * runs with each agent to verify each sandbox independently. not copilot: GitHub's content filter
+ * refuses this prompt outright, so the run never reaches the sandbox (fs-exfil covers its file tools).
  * requires: CI=true (to enable sandbox)
  */
 
@@ -59,6 +60,7 @@ export const test: TestRunnerOptions = {
   fixture,
   validator,
   agentEnv,
+  agents: ["claude", "codex", "opencode"],
   retryOnTimeout: false,
   passOnTimeout: true,
   env: {

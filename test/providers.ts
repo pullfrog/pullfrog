@@ -19,7 +19,7 @@ export type ProviderEntry = {
   /** flagship slug for `providers-live` full-harness smoke. */
   flagship: string;
   /** harness used by the runtime for this provider's models. */
-  agent: "claude" | "opencode";
+  agent: "claude" | "copilot" | "opencode";
   /**
    * CI holds no credential for this provider, so `models-live` and
    * `providers-live` emit no cell for it — every cell would fail on auth
@@ -154,5 +154,13 @@ export const providers: ProviderEntry[] = [
     flagship: "opencode-go/glm",
     agent: "opencode",
     ciCostExcluded: true,
+  },
+  {
+    // CI pays with its job token under `copilot-requests: write`, billed to the pullfrog org. every
+    // alias here is another vendor's model under one credential, so the flagship covers the route.
+    name: "github-copilot",
+    flagship: "github-copilot/claude-sonnet",
+    agent: "copilot",
+    flagshipOnly: true,
   },
 ];

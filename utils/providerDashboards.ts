@@ -102,6 +102,12 @@ export const PROVIDER_DASHBOARDS: Record<string, ProviderDashboard> = {
     billing: "https://www.kimi.com/membership/pricing",
     keys: "https://www.kimi.com/code/console",
   },
+  "github-copilot": {
+    name: "GitHub Copilot",
+    billing: "https://github.com/settings/copilot",
+    usage: "https://github.com/settings/billing/usage",
+    keys: "https://github.com/settings/personal-access-tokens",
+  },
   meta: {
     name: "Meta Model API",
     billing: "https://dev.meta.ai/billing",

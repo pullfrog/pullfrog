@@ -8,6 +8,8 @@ import {
   AZURE_PROVIDER,
   BEDROCK_MODEL_ID_ENV,
   CLAUDE_CODE_ONLY_CREDENTIALS,
+  COPILOT_PROVIDER,
+  COPILOT_TOKEN_ENV,
   getModelEnvVars,
   getModelManagedCredentials,
   getModelProvider,
@@ -214,13 +216,14 @@ function canRunCodex(ctx: ResolveAgentInput): boolean {
   return !hasOpenCodeSetup(process.cwd());
 }
 
-/** a credential for anything but OpenAI, which gives opencode's auto-select a real choice. */
-function hasNonOpenAIAuth(): boolean {
+/** a credential for anything but `provider`, which gives opencode's auto-select a real choice. */
+function hasAuthBeyond(provider: string): boolean {
   return (
     hasClaudeCodeAuth() ||
     modelAliases.some(
       (alias) =>
-        alias.provider !== "openai" &&
+        alias.provider !== provider &&
+        alias.provider !== COPILOT_PROVIDER &&
         !alias.routing &&
         [...getModelEnvVars(alias.resolve), ...getModelManagedCredentials(alias.resolve)].some(
           hasEnvVar
@@ -266,10 +269,13 @@ export function resolveAgent(ctx: ResolveAgentInput): Agent {
   }
 
   // 5. each vendor's own harness wins for its own models when the matching
-  //    credential is present — claude-code for Anthropic, codex for OpenAI.
+  //    credential is present — claude-code for Anthropic, codex for OpenAI. a
+  //    Copilot model has only the one harness, and needs no stored credential:
+  //    with none it runs on the workflow's own token (see copilot.ts).
   if (ctx.model) {
     try {
       const provider = getModelProvider(ctx.model);
+      if (provider === COPILOT_PROVIDER) return agents.copilot;
       if (provider === "anthropic" && hasClaudeCodeAuth()) return agents.claude;
       if (provider === "openai" && canRunCodex(ctx)) return agents.codex;
     } catch {
@@ -291,7 +297,8 @@ export function resolveAgent(ctx: ResolveAgentInput): Agent {
     if (!hasEnvVar("ANTHROPIC_API_KEY") && CLAUDE_CODE_ONLY_CREDENTIALS.some(hasEnvVar)) {
       return agents.claude;
     }
-    if (canRunCodex(ctx) && !hasNonOpenAIAuth()) return agents.codex;
+    if (canRunCodex(ctx) && !hasAuthBeyond("openai")) return agents.codex;
+    if (hasEnvVar(COPILOT_TOKEN_ENV) && !hasAuthBeyond(COPILOT_PROVIDER)) return agents.copilot;
   }
 
   // 7. default: OpenCode (universal, supports all providers)

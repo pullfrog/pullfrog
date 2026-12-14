@@ -3,6 +3,7 @@ import { autoSelectModel } from "../agents/opencodeShared.ts";
 import type { ShellPermission } from "../external.ts";
 import {
   CLAUDE_CODE_ONLY_CREDENTIALS,
+  COPILOT_PROVIDER,
   getModelEnvVars,
   getModelProvider,
   getProviderGatewayUrl,
@@ -137,6 +138,9 @@ function discoveryModel(slug: string | undefined) {
   return resolveCliModel(value) ?? (value.includes("/") ? value : undefined);
 }
 
+/** the provider each single-vendor harness runs, whose preferred alias stands in for an unset model. */
+const POOL_PROVIDERS = { claude: "anthropic", codex: "openai", copilot: COPILOT_PROVIDER } as const;
+
 export function resolvePoolModel(input: { codexAgent: boolean; shell: ShellPermission }) {
   const agent = resolveAgent({
     model: undefined,
@@ -145,7 +149,7 @@ export function resolvePoolModel(input: { codexAgent: boolean; shell: ShellPermi
     shell: input.shell,
   });
   if (agent.name === "opencode") return autoSelectModel();
-  const provider = agent.name === "claude" ? "anthropic" : "openai";
+  const provider = POOL_PROVIDERS[agent.name];
   return modelAliases.find(
     (alias) =>
       alias.provider === provider &&

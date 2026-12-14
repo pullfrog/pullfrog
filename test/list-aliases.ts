@@ -1,7 +1,7 @@
 /**
  * emits a JSON array of { slug, agent, name } entries for one of two CI matrix
- * jobs. `agent` mirrors the harness the runtime would pick in production
- * (anthropic/* → claude, everything else → opencode).
+ * jobs. `agent` is the provider's harness from `providers.ts`, opencode for a
+ * provider not listed there.
  *
  * MODE=aliases (default) — every alias. consumed by `models-live`, which runs
  *   the cheap top-level CLI smoke per alias (`action/test/model-smoke.ts`) to
@@ -39,10 +39,12 @@ export type MatrixEntry = {
   name: string;
 };
 
+const providerAgents = new Map(providers.map((p) => [p.name, p.agent]));
+
 function toMatrixEntry(alias: (typeof modelAliases)[number]): MatrixEntry {
   return {
     slug: alias.slug,
-    agent: alias.slug.startsWith("anthropic/") ? "claude" : "opencode",
+    agent: providerAgents.get(alias.provider) ?? "opencode",
     // readable display name (GHA renders slashes awkwardly in matrix job titles)
     name: alias.slug.replace("/", "-"),
   };

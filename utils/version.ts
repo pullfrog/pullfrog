@@ -9,7 +9,12 @@ export function getDevDependencyVersion(name: keyof typeof packageJson.devDepend
   return version;
 }
 
-const HARNESS_PACKAGES = ["@anthropic-ai/claude-code", "@openai/codex", "opencode-ai"] as const;
+const HARNESS_PACKAGES = [
+  "@anthropic-ai/claude-code",
+  "@github/copilot",
+  "@openai/codex",
+  "opencode-ai",
+] as const;
 
 /** the CLIs the harnesses install. a model registry is written against these, so a served one applies only where they match. */
 export function getHarnessPins(): Record<string, string> {

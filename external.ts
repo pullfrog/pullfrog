@@ -11,12 +11,13 @@ import type { RouterTier } from "./models.ts";
 export const pullfrogMcpName = "pullfrog";
 
 /** @see {@link file://./agents/shared.ts} Agent interface that uses this type */
-export type AgentId = "claude" | "codex" | "opencode";
+export type AgentId = "claude" | "codex" | "copilot" | "opencode";
 
 /**
  * format a tool name the way each agent's MCP client presents it to the model.
  * claude code: mcp__pullfrog__select_mode
  * codex:       pullfrog__select_mode
+ * copilot:     pullfrog-select_mode
  * opencode:    pullfrog_select_mode
  */
 export function formatMcpToolRef(agentId: AgentId, toolName: string): string {
@@ -25,6 +26,8 @@ export function formatMcpToolRef(agentId: AgentId, toolName: string): string {
       return `mcp__${pullfrogMcpName}__${toolName}`;
     case "codex":
       return `${pullfrogMcpName}__${toolName}`;
+    case "copilot":
+      return `${pullfrogMcpName}-${toolName}`;
     case "opencode":
       return `${pullfrogMcpName}_${toolName}`;
     default:
@@ -69,8 +72,9 @@ export function extractMcpToolRefs(agentId: AgentId, text: string): string[] {
   // the prefix must start a token. without this, opencode's `pullfrog_` prefix
   // matches INSIDE a claude-style `mcp__pullfrog__shell` ref and captures
   // `_shell`, which is never a registered name — every run on a repo whose
-  // prompt carried a claude-style ref died on the check below.
-  return [...text.matchAll(new RegExp(`(?<![A-Za-z0-9_])${escaped}([a-z0-9_]+)`, "g"))].map(
+  // prompt carried a claude-style ref died on the check below. nor inside a path: copilot's
+  // `pullfrog-` prefix otherwise matches the run's own `/tmp/pullfrog-…/pullfrog-learnings.md`.
+  return [...text.matchAll(new RegExp(`(?<![A-Za-z0-9_/.-])${escaped}([a-z0-9_]+)`, "g"))].map(
     (match) => match[1]
   );
 }

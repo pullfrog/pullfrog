@@ -505,6 +505,8 @@ function hasSingleProviderAuth(agentName: string): boolean {
   if (agentName === "codex") {
     return hasEnvVar("OPENAI_API_KEY") || hasEnvVar("CODEX_AUTH_JSON");
   }
+  // with no stored token a Copilot run uses the workflow's own, so only Copilot can refuse it
+  if (agentName === "copilot") return true;
   return (
     hasEnvVar("ANTHROPIC_API_KEY") ||
     hasEnvVar("ANTHROPIC_AUTH_TOKEN") ||
@@ -620,7 +622,7 @@ export function validateAgentApiKey(params: {
       });
     }
 
-    // claude / codex: single-provider check on that vendor's auth shapes.
+    // claude / codex / copilot: single-provider check on that vendor's auth shapes.
     if (hasSingleProviderAuth(params.agent.name)) return;
     throwKeyError({
       owner: params.owner,

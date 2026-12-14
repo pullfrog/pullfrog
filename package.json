@@ -32,6 +32,7 @@
     "@ark/fs": "0.56.0",
     "@ark/util": "0.56.0",
     "@clack/prompts": "^1.2.0",
+    "@github/copilot": "1.0.124",
     "@modelcontextprotocol/sdk": "^1.32.0",
     "@octokit/plugin-throttling": "^11.0.3",
     "@octokit/rest": "^22.0.0",

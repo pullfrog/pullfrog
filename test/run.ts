@@ -327,6 +327,7 @@ async function runTestForAgent(ctx: RunContext): Promise<ValidationResult> {
         opencode: "anthropic/claude-sonnet-4-6",
         // GPT-6.2 Sol declines the adversarial probes, so the fixtures pin a model that runs them
         codex: "openai/gpt-6.1-sol",
+        copilot: "github-copilot/claude-sonnet",
       };
       const model = defaultModels[ctx.agent];
       if (model) {

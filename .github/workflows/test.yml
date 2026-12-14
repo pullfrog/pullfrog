@@ -24,10 +24,11 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      copilot-requests: write
     strategy:
       fail-fast: true
       matrix:
-        agent: [claude, codex, opencode]
+        agent: [claude, codex, copilot, opencode]
         test:
           [
             bedrock-claude,
@@ -64,6 +65,16 @@ jobs:
             test: vertex-opencode
           - agent: codex
             test: vertex-opencode
+          - agent: copilot
+            test: bedrock-claude
+          - agent: copilot
+            test: codex-auth
+          - agent: copilot
+            test: skill-invoke-claude
+          - agent: copilot
+            test: skill-invoke-opencode
+          - agent: copilot
+            test: vertex-opencode
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -77,6 +88,8 @@ jobs:
       AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
       MOONSHOT_API_KEY: ${{ secrets.MOONSHOT_API_KEY }}
       KIMI_API_KEY: ${{ secrets.KIMI_API_KEY }}
+      # the job token itself: the test runner swaps GITHUB_TOKEN for an App token Copilot refuses
+      COPILOT_GITHUB_TOKEN: ${{ github.token }}
       META_MODEL_API_KEY: ${{ secrets.META_MODEL_API_KEY }}
       MINIMAX_API_KEY: ${{ secrets.MINIMAX_API_KEY }}
       OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}

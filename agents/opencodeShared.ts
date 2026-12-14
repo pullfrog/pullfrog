@@ -11,6 +11,7 @@ import {
   AZURE_MAX_OUTPUT_ENV,
   AZURE_PROVIDER,
   AZURE_USE_CHAT_COMPLETIONS_ENV,
+  COPILOT_PROVIDER,
   getModelManagedCredentials,
   getModelProviderKey,
   getOpenCodeEnvVars,
@@ -380,8 +381,11 @@ export function autoSelectModel(): string | undefined {
   // env var stays eligible, so this only excludes candidates we can already
   // see we cannot serve.
   // `routing` joins the filter because a routing alias resolves to a bare
-  // `bedrock`/`vertex`/`azure` sentinel only resolveModel can expand.
-  const selectable = modelAliases.filter((a) => !a.hidden && !a.fallback && !a.routing);
+  // `bedrock`/`vertex`/`azure` sentinel only resolveModel can expand, and Copilot because
+  // only the copilot harness can run it.
+  const selectable = modelAliases.filter(
+    (a) => !a.hidden && !a.fallback && !a.routing && a.provider !== COPILOT_PROVIDER
+  );
   const servable = selectable.filter((a) => {
     // `getOpenCodeEnvVars`, not `getModelEnvVars`: a Claude subscription token
     // is an Anthropic credential but not one OPENCODE can present, so counting

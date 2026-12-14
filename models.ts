@@ -122,6 +122,8 @@ export interface ProviderConfig {
    * for hasAnyKey / log-redaction purposes but excluded from any prompt /
    * paste flow. CLI-managed magic. see wiki/codex-auth.md. */
   managedCredentials?: readonly string[];
+  /** the console marks the provider Preview wherever it names it */
+  preview?: boolean;
   models: Record<string, ModelDef>;
 }
 
@@ -1251,6 +1253,93 @@ export const bundledProviders = {
         resolve: "opencode-go/gpt-6-luna",
         effort: ["none", "low", "medium", "high", "xhigh", "max"],
         openRouterResolve: "openrouter/openai/gpt-6-luna",
+      },
+    },
+  }),
+  // a Copilot plan, run by the Copilot CLI harness alone (see wiki/copilot-agent.md). the token is
+  // a fine-grained PAT with Copilot Requests, a `copilot login` token, or, with no stored one, the
+  // workflow's own token when the workflow grants `copilot-requests: write`.
+  "github-copilot": provider({
+    displayName: "GitHub Copilot",
+    envVars: ["COPILOT_GITHUB_TOKEN"],
+    preview: true,
+    models: {
+      "claude-fable": {
+        displayName: "Claude Fable",
+        resolve: "github-copilot/claude-fable-5.2",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+        subagentModel: "claude-sonnet",
+      },
+      "claude-opus": {
+        displayName: "Claude Opus",
+        resolve: "github-copilot/claude-opus-5.5",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+        preferred: true,
+        subagentModel: "claude-sonnet",
+      },
+      "claude-sonnet": {
+        displayName: "Claude Sonnet",
+        resolve: "github-copilot/claude-sonnet-5.5",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+      },
+      "claude-haiku": {
+        displayName: "Claude Haiku",
+        resolve: "github-copilot/claude-haiku-5.5",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+      },
+      "gpt-astra": {
+        displayName: "GPT Astra",
+        resolve: "github-copilot/gpt-6.2-astra",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+        subagentModel: "gpt-sol",
+      },
+      "gpt-sol": {
+        displayName: "GPT Sol",
+        resolve: "github-copilot/gpt-6.2-sol",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+        subagentModel: "gpt-terra",
+      },
+      "gpt-terra": {
+        displayName: "GPT Terra",
+        resolve: "github-copilot/gpt-6.1-terra",
+        effort: ["none", "low", "medium", "high", "xhigh", "max"],
+      },
+      "gpt-luna": {
+        displayName: "GPT Luna",
+        resolve: "github-copilot/gpt-6-luna",
+        effort: ["none", "low", "medium", "high", "xhigh", "max"],
+      },
+      "gemini-pro": {
+        displayName: "Gemini Pro",
+        resolve: "github-copilot/gemini-4-carbon",
+        effort: ["low", "medium", "high"],
+        subagentModel: "gemini-neon",
+      },
+      "gemini-neon": {
+        displayName: "Gemini Neon",
+        resolve: "github-copilot/gemini-4-neon",
+        effort: ["low", "medium", "high", "xhigh"],
+      },
+      "gemini-hydrogen": {
+        displayName: "Gemini Hydrogen",
+        resolve: "github-copilot/gemini-4-hydrogen",
+        effort: ["low", "medium", "high", "xhigh"],
+      },
+      grok: {
+        displayName: "Grok",
+        resolve: "github-copilot/grok-4.7",
+        effort: ["low", "medium", "high", "xhigh"],
+      },
+      "mai-code": {
+        displayName: "MAI Code",
+        resolve: "github-copilot/mai-code-2",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+        subagentModel: "mai-code-flash",
+      },
+      "mai-code-flash": {
+        displayName: "MAI Code Flash",
+        resolve: "github-copilot/mai-code-2-flash",
+        effort: ["low", "medium", "high", "xhigh", "max"],
       },
     },
   }),
@@ -2462,6 +2551,11 @@ export const VERTEX_MODEL_ID_ENV = "VERTEX_MODEL_ID";
 
 /** provider key + slug prefix for the Azure OpenAI BYOK backend. matches opencode's own provider id. */
 export const AZURE_PROVIDER = "azure";
+
+/** provider key + slug prefix of the Copilot plan, which only the copilot harness runs. */
+export const COPILOT_PROVIDER = "github-copilot";
+/** the credential Copilot CLI reads first, ahead of `GH_TOKEN` and `GITHUB_TOKEN`. */
+export const COPILOT_TOKEN_ENV = "COPILOT_GITHUB_TOKEN";
 /** resource name in the endpoint `https://<name>.openai.azure.com` — plain config, not a credential. */
 export const AZURE_RESOURCE_NAME_ENV = "AZURE_RESOURCE_NAME";
 /** API key for the Azure OpenAI resource — the one sensitive value. */
