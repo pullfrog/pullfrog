@@ -324,3 +324,34 @@ export async function resolveRunAgent(ctx: ResolveAgentInput): Promise<Agent> {
   log.info(`» the bundled codex doesn't list ${ctx.model}, so it runs on opencode`);
   return agents.opencode;
 }
+
+/**
+ * whether this slug's own vendor harness (claude-code, codex, copilot) is likely to serve the run,
+ * judged from the registry alone: it runs before any stored credential or console config is in the
+ * env, where resolving a model is forbidden (#1433). `confirmNativeAgent` decides once they are.
+ */
+export function expectsNativeAgent(ctx: ResolveAgentInput & { slug: string | undefined }): boolean {
+  const envModel = process.env.PULLFROG_MODEL?.trim();
+  // the env override is BYOK and skips the proxy, as `resolveProxyModel` does
+  const proxied = !envModel && !!ctx.proxyModel;
+  const slug = envModel || ctx.slug?.trim();
+  const alias = !proxied && slug ? resolveDisplayAlias(slug) : undefined;
+  if (!alias || alias.routing) return false;
+  if (alias.provider === "openai") return !!ctx.codexAgent;
+  return alias.provider === "anthropic" || alias.provider === COPILOT_PROVIDER;
+}
+
+/** the model a harness other than opencode will run, given the credentials now in the env; undefined when opencode will. */
+export function confirmNativeAgent(
+  ctx: ResolveAgentInput & { slug: string | undefined }
+): string | undefined {
+  let model: string | undefined;
+  try {
+    model = resolveModel({ slug: ctx.slug });
+  } catch {
+    // a routing slug missing its env var: main's own `resolveModel`, inside its `try`, renders it.
+    return undefined;
+  }
+  if (!model) return undefined;
+  return resolveAgent({ ...ctx, model }).name === "opencode" ? undefined : model;
+}

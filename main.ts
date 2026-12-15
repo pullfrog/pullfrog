@@ -25,6 +25,8 @@ import {
 import {
   activateOpenAICompatibleSet,
   codexAllowed,
+  confirmNativeAgent,
+  expectsNativeAgent,
   resolveAgent,
   resolveModel,
   resolveRunAgent,
@@ -72,6 +74,7 @@ import { describeSetupFailure, executeLifecycleHook } from "./utils/lifecycle.ts
 import { buildModelAccessError, decideModelAccess } from "./utils/modelAccess.ts";
 import { normalizeEnv, sanitizeSecret } from "./utils/normalizeEnv.ts";
 import {
+  authorizeNativeModel,
   captureAuthorizedModels,
   captureBaselineModels,
   getAuthorizedModels,
@@ -319,11 +322,27 @@ export async function main(): Promise<MainResult> {
   const preIntrospectionDirty = repoDir ? dirtyTrackedPaths({ cwd: repoDir }) : null;
   // decided from the checkout, before anything installs or runs opencode; every later read reuses it.
   opencodeGeneration({ cwd: repoDir ?? process.cwd(), rollouts: payload.rollouts ?? [] });
-  const opencodeCliPath = await agents.opencode.install();
-  // not alongside the install: its `spawnSync` tar extraction blocks the event loop, which spent the
-  // download's timeout on every first attempt on a hosted runner
-  await seedModelsCatalog(tmpdir);
-  await captureBaselineModels({ cliPath: opencodeCliPath, tmpdir });
+  const codexAgent = codexAllowed({
+    granted: runContext.repoSettings.codexHarness,
+    rollouts: payload.rollouts ?? [],
+  });
+  // a configured Anthropic, OpenAI or Copilot model is served by its own vendor's harness, which checks its
+  // own credential, so its run skips opencode's install and both listings unless that falls through.
+  // the baseline only feeds auto-select, which a configured model never reaches.
+  const nativeExpected = expectsNativeAgent({
+    slug: payload.model,
+    proxyModel: runContext.proxyModel,
+    codexAgent,
+  });
+  const installOpenCode = async () => {
+    const cliPath = await agents.opencode.install();
+    // not alongside the install: its `spawnSync` tar extraction blocks the event loop, which spent the
+    // download's timeout on every first attempt on a hosted runner
+    await seedModelsCatalog(tmpdir);
+    return cliPath;
+  };
+  const opencodeCliPath = nativeExpected ? undefined : await installOpenCode();
+  if (opencodeCliPath) await captureBaselineModels({ cliPath: opencodeCliPath, tmpdir });
 
   // DRAGON: nothing above this block may resolve a model or read a provider env var — console-stored
   // config (`OPENAI_COMPATIBLE_MODEL`, `BEDROCK_MODEL_ID`, …) is not in process.env yet. 0.1.85 did, and broke every such run (#1433).
@@ -377,7 +396,18 @@ export async function main(): Promise<MainResult> {
   // decision and the opencode-agent path of validateAgentApiKey — strictly
   // more accurate than the static envVars/managedCredentials catalog,
   // which can miss new auth shapes.
-  await captureAuthorizedModels({ cliPath: opencodeCliPath, tmpdir });
+  const nativeModel = nativeExpected
+    ? confirmNativeAgent({ slug: payload.model, codexAgent, shell: payload.shell })
+    : undefined;
+  if (nativeModel) {
+    log.info(`» opencode: not installed, ${nativeModel} runs on its own vendor's harness`);
+    authorizeNativeModel(nativeModel);
+  } else {
+    await captureAuthorizedModels({
+      cliPath: opencodeCliPath ?? (await installOpenCode()),
+      tmpdir,
+    });
+  }
 
   // close the window opened before the baseline capture.
   if (preIntrospectionDirty && repoDir) {
@@ -498,10 +528,6 @@ export async function main(): Promise<MainResult> {
     await using gitAuthServer = await startGitAuthServer(tmpdir);
     setGitAuthServer(gitAuthServer);
 
-    const codexAgent = codexAllowed({
-      granted: runContext.repoSettings.codexHarness,
-      rollouts: payload.rollouts ?? [],
-    });
     let resolvedModel = resolveModel({ slug: payload.model });
     if (!resolvedModel && !payload.proxyModel && runContext.credentialAccess?.candidates.length) {
       resolvedModel = resolvePoolModel({
@@ -683,6 +709,9 @@ export async function main(): Promise<MainResult> {
         toolState.agent = agent.name;
       }
     }
+    // `confirmNativeAgent` ran before the shell probe, outside the checkout and without codex's
+    // catalog, so a codex pick can still land here; the agent installs opencode itself.
+    if (nativeModel && agent.name === "opencode") await seedModelsCatalog(tmpdir);
 
     await setupGit({
       gitToken: tokenRef.gitToken,

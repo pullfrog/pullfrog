@@ -346,6 +346,12 @@ export async function captureAuthorizedModels(params: {
   log.debug(`» opencode authorized: ${authorized.size} models`);
 }
 
+/** A run claude-code or codex serves lists nothing: that harness checks its own credential, which
+ * `confirmNativeAgent` has just found, so the one model it runs is the authorized set. */
+export function authorizeNativeModel(model: string): void {
+  authorized = new Set([model]);
+}
+
 /** The models opencode lists only because of Pullfrog-stored auth. */
 export function getByokModels(): ReadonlySet<string> {
   return byok;
