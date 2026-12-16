@@ -2,9 +2,10 @@ import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RestEndpointMethodTypes } from "@octokit/rest";
+import * as yes from "yes";
 import type { ToolContext } from "../mcp/server.ts";
 import { log } from "./cli.ts";
-import { trustedGit } from "./gitAuth.ts";
+import { prefetchPromisedObjects, trustedGit } from "./gitAuth.ts";
 import { parsePatch } from "./patch.ts";
 import { resolveEnv } from "./secrets.ts";
 import { exitStatus } from "./subprocess.ts";
@@ -335,9 +336,25 @@ function consumeGrepChunk(params: {
   }
 }
 
-async function lookupReferences(params: LookupReferencesParams) {
+async function lookupReferences(ctx: ToolContext, params: LookupReferencesParams) {
   const buckets = emptyBuckets(params.candidates);
   if (params.candidates.length === 0) return { buckets, error: undefined };
+
+  // a sparse partial clone lacks the blobs the grep reads outside its cone. fetching them spends
+  // this budget, not the checkout's: on one monorepo it took up to 556s (#1888)
+  const hydrated = await yes.try(
+    prefetchPromisedObjects({
+      token: ctx.gitToken,
+      refreshGitToken: ctx.refreshGitToken,
+      signal: params.signal,
+      revs: [params.treeish],
+    })
+  );
+  if (hydrated instanceof Error) {
+    const error = `head tree fetch failed: ${hydrated.message}`;
+    log.warning(`» change impact lookup failed: ${error}`);
+    return { buckets, error };
+  }
 
   // ONE alternation, not an `-e` per atom: after every matching line git's look-ahead rescans each
   // pattern to EOF, so one absent atom made the grep quadratic (20+ min on a 644 MB tree, #1468).
@@ -494,7 +511,7 @@ export async function createChangeImpactArtifact(
   params: CreateChangeImpactParams
 ): Promise<ChangeImpactResult> {
   const candidates = getCandidates(params.files);
-  const lookup = await lookupReferences({
+  const lookup = await lookupReferences(ctx, {
     candidates: candidates.selected,
     addedLines: candidates.addedLines,
     treeish: params.headSha,
