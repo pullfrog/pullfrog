@@ -1248,6 +1248,14 @@ export const bundledProviders = {
         effort: ["low", "medium", "high", "xhigh"],
         openRouterResolve: "openrouter/x-ai/grok-4.7",
       },
+      // Meta — Go's first paid Muse id (2026-12-16). unlike the Muse Spark
+      // contributor tier above, it sits behind no workspace data-policy opt-in.
+      "muse-ember": {
+        displayName: "Muse Ember",
+        resolve: "opencode-go/muse-ember-1.1",
+        effort: ["minimal", "low", "medium", "high", "xhigh", "max"],
+        openRouterResolve: "openrouter/meta/muse-ember",
+      },
       "gpt-luna": {
         displayName: "GPT Luna",
         resolve: "opencode-go/gpt-6-luna",
