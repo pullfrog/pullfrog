@@ -567,7 +567,7 @@ export const bundledProviders = {
         displayName: "Muse Ember",
         resolve: "meta/muse-ember-1.1",
         effort: ["minimal", "low", "medium", "high", "xhigh", "max"],
-        openRouterResolve: "openrouter/meta/muse-ember",
+        openRouterResolve: "openrouter/meta/muse-ember-1.1",
       },
       // the Contributor tier: the same model at $0.10 / $0.20 (cache read
       // $0.002) because Meta trains on the prompts and completions. an opt-in
@@ -896,7 +896,7 @@ export const bundledProviders = {
         displayName: "Muse Ember",
         resolve: "opencode/muse-ember-1.0",
         effort: ["minimal", "low", "medium", "high", "xhigh", "max"],
-        openRouterResolve: "openrouter/meta/muse-ember",
+        openRouterResolve: "openrouter/meta/muse-ember-1.1",
       },
       // Zen's FREE contributor tier: the same model at $0 because Meta trains
       // on the prompts and completions. Zen served it to our key on 2026-09-12
@@ -1254,7 +1254,7 @@ export const bundledProviders = {
         displayName: "Muse Ember",
         resolve: "opencode-go/muse-ember-1.1",
         effort: ["minimal", "low", "medium", "high", "xhigh", "max"],
-        openRouterResolve: "openrouter/meta/muse-ember",
+        openRouterResolve: "openrouter/meta/muse-ember-1.1",
       },
       "gpt-luna": {
         displayName: "GPT Luna",
@@ -1666,9 +1666,9 @@ export const bundledProviders = {
       },
       "muse-ember": {
         displayName: "Muse Ember",
-        resolve: "openrouter/meta/muse-ember",
+        resolve: "openrouter/meta/muse-ember-1.1",
         effort: ["minimal", "low", "medium", "high", "xhigh", "max"],
-        openRouterResolve: "openrouter/meta/muse-ember",
+        openRouterResolve: "openrouter/meta/muse-ember-1.1",
       },
       "muse-spark-contributor": {
         displayName: "Muse Spark Contributor",
