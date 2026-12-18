@@ -260,6 +260,7 @@ async function fetchMissingCommits(
 type IncrementalDiffParams = {
   pr: PrData;
   beforeSha: string;
+  beforeBaseSha: string | undefined;
   headSha: string;
   signal: AbortSignal;
 };
@@ -271,7 +272,12 @@ type IncrementalDiffParams = {
  * were computed locally (#1139).
  */
 async function fetchVersionBases(ctx: ToolContext, params: IncrementalDiffParams) {
-  const formerBaseTips = await getFormerBaseTips(ctx, params.pr.number);
+  const recordedTips = await getFormerBaseTips(ctx, params.pr.number);
+  // the tip the last review saw comes first: GitHub records a force-push late, and none when the
+  // PR moves to another base branch (#1898)
+  const formerBaseTips = [
+    ...new Set(params.beforeBaseSha ? [params.beforeBaseSha, ...recordedTips] : recordedTips),
+  ];
   const [oldBase, newBase] = await Promise.all(
     [params.beforeSha, params.headSha].map((sha) =>
       getVersionBase(ctx, { sha, baseRef: params.pr.baseRef, formerBaseTips })
@@ -584,6 +590,7 @@ export async function checkoutPrBranch(
     log.debug(`» checked out PR #${pr.number}`);
     repoState.checkoutSha = pr.headSha;
   }
+  repoState.baseSha = $("git", ["rev-parse", `origin/${pr.baseRef}`], { log: false }).trim();
 
   // compute deepen depth for shallow clones. actions/checkout uses depth=1
   // by default, which breaks rebase/log because git can't find the merge base.
@@ -877,6 +884,7 @@ export function CheckoutPrTool(ctx: ToolContext) {
       const incremental = await getIncrementalDiff(ctx, {
         pr,
         beforeSha: primary.beforeSha,
+        beforeBaseSha: primary.beforeBaseSha,
         headSha: checkoutSha,
         signal,
       });

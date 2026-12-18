@@ -32,11 +32,17 @@
  * refused instead, and it reports back with what it has (#1757).
  */
 import { createServer, type ServerResponse } from "node:http";
+import type { ToolState } from "../toolState.ts";
 import { watchdogBudgetMs } from "../utils/activity.ts";
 import { readChatInbox, renderChatMessages, reportsToChat } from "../utils/chatSession.ts";
 import { log } from "../utils/cli.ts";
 import { isAuthorized } from "../utils/localAuth.ts";
-import { buildPostRunPrompt, buildReflectionPrompt, collectPostRunIssues } from "./postRun.ts";
+import {
+  buildPostRunPrompt,
+  buildReflectionPrompt,
+  collectPostRunIssues,
+  isReviewRefusalStanding,
+} from "./postRun.ts";
 import { REVIEWER_AGENT_NAME } from "./reviewer.ts";
 import {
   type AgentRunContext,
@@ -65,6 +71,8 @@ interface GateState {
   blockCount: number;
   reflectionDelivered: boolean;
   summaryStaleNudged: boolean;
+  /** the review refusal standing when the gate last blocked: see `isReviewRefusalStanding` */
+  refusalAtBlock: ToolState["reviewRefusal"];
   runningSubagents: number;
   /** each `reviewfrog` lens's first gated tool call, by `agent_id` */
   lensStartedAt: Map<string, number>;
@@ -107,6 +115,13 @@ async function decideStop(state: GateState): Promise<StopDecision> {
       log.info("» gate-server: retry budget exhausted, allowing stop for terminal hard-fail");
       return { block: false };
     }
+    if (
+      isReviewRefusalStanding({ ctx: state.ctx, issues, refusalAtResume: state.refusalAtBlock })
+    ) {
+      log.info("» gate-server: create_pull_request_review still fails the same way, allowing stop");
+      return { block: false };
+    }
+    state.refusalAtBlock = state.ctx.toolState.reviewRefusal;
     if (issues.summaryStale) state.summaryStaleNudged = true;
     state.blockCount++;
     log.info(`» gate-server: blocking (attempt ${state.blockCount}/${MAX_POST_RUN_RETRIES})`);
@@ -161,6 +176,7 @@ export async function startGateServer(ctx: AgentRunContext): Promise<GateServerH
     blockCount: 0,
     reflectionDelivered: false,
     summaryStaleNudged: false,
+    refusalAtBlock: undefined,
     runningSubagents: 0,
     lensStartedAt: new Map(),
     stoppedLenses: new Set(),

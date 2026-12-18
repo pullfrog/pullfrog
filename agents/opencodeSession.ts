@@ -100,6 +100,7 @@ export interface RunState {
   labeler: SessionLabeler;
   todoTracker: AgentRunContext["todoTracker"];
   onToolUse: AgentRunContext["onToolUse"];
+  onToolError: AgentRunContext["onToolError"];
   currentTurn: TurnText | null;
   /** monotonic event count for diagnostics. */
   eventCount: number;
@@ -147,6 +148,7 @@ export function createRunState(launch: OpencodeLaunch, sessionID: string): RunSt
     labeler,
     todoTracker: launch.ctx.todoTracker,
     onToolUse: launch.ctx.onToolUse,
+    onToolError: launch.ctx.onToolError,
     currentTurn: null,
     eventCount: 0,
     lastEventAt: performance.now(),
@@ -250,6 +252,7 @@ export function recordToolCall(state: RunState, call: ToolCall): void {
         ? shellCallOutput(call.output)
         : call.output;
     state.onToolUse?.({ toolName: call.tool, input: call.input, output });
+    if (call.error !== undefined) state.onToolError?.({ toolName: call.tool, error: call.error });
   }
 
   if (call.tool.includes("report_progress") && state.todoTracker) {

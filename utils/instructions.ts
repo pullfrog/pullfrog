@@ -97,6 +97,8 @@ function buildEventTitle(event: PayloadEvent): string {
 
 function buildEventMetadata(event: PayloadEvent): string {
   const { title: _t, body: _b, trigger, ...rest } = event;
+  // checkout_pr reads it; the agent has no use for it
+  if ("before_base_sha" in rest) delete rest.before_base_sha;
 
   // include trigger in rest unless it's workflow_dispatch (not informative)
   const restWithTrigger = trigger === "workflow_dispatch" ? rest : { trigger, ...rest };

@@ -27,11 +27,17 @@ export async function postReviewCleanup(ctx: ToolContext): Promise<void> {
   if (!review) {
     // a re-review that submitted nothing has no node id to mark it "done", so the push
     // dedup dropped every commit pushed after its checkout: flag it, then re-review them.
-    const checkoutSha = primaryRepoState(ctx.toolState).checkoutSha;
-    if (ctx.toolState.selectedMode === "IncrementalReview" && checkoutSha) {
-      await patchWorkflowRunFields(ctx, { reviewSkipped: true, reviewedCommitSha: checkoutSha });
+    const primary = primaryRepoState(ctx.toolState);
+    const reviewedSha = primary.checkoutSha;
+    const reviewedBaseSha = primary.baseSha;
+    if (ctx.toolState.selectedMode === "IncrementalReview" && reviewedSha) {
+      await patchWorkflowRunFields(ctx, {
+        reviewSkipped: true,
+        reviewedCommitSha: reviewedSha,
+        reviewedBaseSha,
+      });
       await bestEffort(
-        () => dispatchFollowUpReReview(ctx, checkoutSha),
+        () => dispatchFollowUpReReview(ctx, { reviewedSha, reviewedBaseSha }),
         "follow-up re-review dispatch"
       );
     }
@@ -43,9 +49,10 @@ export async function postReviewCleanup(ctx: ToolContext): Promise<void> {
   await bestEffort(() => reportReviewNodeId(ctx, review), "reportReviewNodeId");
 
   // dispatch follow-up if PR HEAD moved past the reviewed commit
-  if (review.reviewedSha) {
+  const reviewedSha = review.reviewedSha;
+  if (reviewedSha) {
     await bestEffort(
-      () => dispatchFollowUpReReview(ctx, review.reviewedSha!),
+      () => dispatchFollowUpReReview(ctx, { reviewedSha, reviewedBaseSha: review.reviewedBaseSha }),
       "follow-up re-review dispatch"
     );
   }
@@ -59,7 +66,11 @@ async function bestEffort(fn: () => Promise<unknown>, label: string): Promise<vo
   }
 }
 
-async function dispatchFollowUpReReview(ctx: ToolContext, reviewedSha: string): Promise<void> {
+async function dispatchFollowUpReReview(
+  ctx: ToolContext,
+  params: { reviewedSha: string; reviewedBaseSha: string | undefined }
+): Promise<void> {
+  const reviewedSha = params.reviewedSha;
   const issueNumber = ctx.payload.event.issue_number;
   if (!issueNumber) return;
   // a run that ended where it was dispatched from would dispatch a copy of itself, forever:
@@ -95,6 +106,7 @@ async function dispatchFollowUpReReview(ctx: ToolContext, reviewedSha: string): 
     body: null,
     branch: pr.data.head.ref,
     before_sha: reviewedSha,
+    before_base_sha: params.reviewedBaseSha,
     silent: true,
   };
   if (ctx.payload.event.authorPermission) {

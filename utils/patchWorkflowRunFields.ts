@@ -12,6 +12,8 @@ import { START_KEY } from "./runContext.ts";
  *    by MCP tools as GitHub entities are created during the run.
  *  - `reviewedCommitSha` — the PR head a review covered, sent with `reviewNodeId`
  *    or `reviewSkipped`; the next re-review's delta starts there.
+ *  - `reviewedBaseSha` — the base branch's tip at that head's checkout, sent with it, so the
+ *    next delta can still find the base it was built on.
  *  - `model` — the resolved/effective model the run actually ran on (proxy spec
  *    for router/oss, post-fallback slug otherwise; NOT the configured
  *    `Repo.model` slug), PATCHed once at end-of-run so per-model cost analytics
@@ -28,6 +30,7 @@ const STRING_KEYS = [
   "issueNodeId",
   "reviewNodeId",
   "reviewedCommitSha",
+  "reviewedBaseSha",
   "planCommentNodeId",
   "summarySnapshot",
   "model",

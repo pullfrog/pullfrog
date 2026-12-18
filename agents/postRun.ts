@@ -341,6 +341,39 @@ const UNSUBMITTED_REVIEW_ERROR: Record<UnsubmittedReview, string> = {
     "IncrementalReview mode finished without calling create_pull_request_review or report_progress",
 };
 
+/** names the refusal when the agent did call create_pull_request_review: "finished without calling" would be false. */
+function unsubmittedReviewError(
+  ctx: AgentRunContext,
+  params: { mode: UnsubmittedReview; retries: number }
+): string {
+  const retryNote =
+    params.retries > 0
+      ? ` after ${params.retries} retry ${params.retries === 1 ? "attempt" : "attempts"}`
+      : "";
+  const refusal = ctx.toolState.reviewRefusal;
+  if (refusal === undefined) return `${UNSUBMITTED_REVIEW_ERROR[params.mode]}${retryNote}`;
+  return `no review was posted: create_pull_request_review failed${retryNote} with: ${refusal.error}`;
+}
+
+/**
+ * a missing review whose create_pull_request_review call failed again after the last resume, with the
+ * refusal it failed with before it: re-asking cannot land it (a deleted PR, a repo plugin's eligibility
+ * check). the one resume before this lets an agent fix a refusal it caused (#1893).
+ */
+export function isReviewRefusalStanding(params: {
+  ctx: AgentRunContext;
+  issues: PostRunIssues;
+  refusalAtResume: ToolState["reviewRefusal"];
+}): boolean {
+  const refusal = params.ctx.toolState.reviewRefusal;
+  return (
+    params.issues.unsubmittedReview !== undefined &&
+    refusal !== undefined &&
+    refusal !== params.refusalAtResume &&
+    refusal.error === params.refusalAtResume?.error
+  );
+}
+
 export function buildPostRunPrompt(issues: PostRunIssues): string {
   // order matches the terminal hard-fail order in `runPostRunRetryLoop` so
   // the prompt's emphasis (which gate the agent should fix first) lines up
@@ -389,7 +422,7 @@ export async function finalizeAgentResult<R extends AgentResult>(params: {
     return {
       ...result,
       success: false,
-      error: UNSUBMITTED_REVIEW_ERROR[issues.unsubmittedReview],
+      error: unsubmittedReviewError(params.ctx, { mode: issues.unsubmittedReview, retries: 0 }),
     };
   }
   return result;
@@ -574,6 +607,7 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
   // agent may have legitimately decided no edit is warranted, and
   // re-prompting would burn the retry budget without adding signal.
   let summaryStaleNudged = false;
+  let refusalAtResume: ToolState["reviewRefusal"];
 
   while (gateResumeCount < MAX_POST_RUN_RETRIES) {
     if (!result.success) break;
@@ -641,6 +675,11 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
       log.info("» post-run retry skipped: cannot resume agent session");
       break;
     }
+    if (isReviewRefusalStanding({ ctx: params.ctx, issues, refusalAtResume })) {
+      log.info("» post-run retry skipped: create_pull_request_review still fails the same way");
+      break;
+    }
+    refusalAtResume = params.ctx.toolState.reviewRefusal;
 
     log.info(`» post-run retry (attempt ${gateResumeCount + 1}/${MAX_POST_RUN_RETRIES})`);
     const prompt = buildPostRunPrompt(issues);
@@ -703,14 +742,13 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
   }
 
   if (result.success && finalIssues.unsubmittedReview) {
-    const retryNote =
-      gateResumeCount > 0
-        ? ` after ${gateResumeCount} retry ${gateResumeCount === 1 ? "attempt" : "attempts"}`
-        : "";
     return {
       ...result,
       success: false,
-      error: `${UNSUBMITTED_REVIEW_ERROR[finalIssues.unsubmittedReview]}${retryNote}`,
+      error: unsubmittedReviewError(params.ctx, {
+        mode: finalIssues.unsubmittedReview,
+        retries: gateResumeCount,
+      }),
       usage: aggregatedUsage,
     };
   }

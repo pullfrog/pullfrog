@@ -220,6 +220,7 @@ export async function main(): Promise<MainResult> {
   }
   if (payload.event.trigger === "pull_request_synchronize") {
     primaryRepoState(toolState).beforeSha = payload.event.before_sha;
+    primaryRepoState(toolState).beforeBaseSha = payload.event.before_base_sha;
   }
 
   // stash OIDC credentials before any early return. refused runs need a scoped
@@ -1136,6 +1137,11 @@ export async function main(): Promise<MainResult> {
         log.debug(
           `» diff coverage tracked from tool ${event.toolName} (${trackedRanges.length} merged range${trackedRanges.length === 1 ? "" : "s"})`
         );
+      },
+      onToolError: (event) => {
+        if (!event.toolName.endsWith("create_pull_request_review")) return;
+        const blank = event.error.replace(/^Error:/, "").trim() === "";
+        toolState.reviewRefusal = blank ? undefined : { error: event.error };
       },
     });
     // symmetric with the activityTimeout/timeoutPromise catches below: if a

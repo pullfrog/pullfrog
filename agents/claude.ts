@@ -80,6 +80,7 @@ import { formatWithLabel, ORCHESTRATOR_LABEL, SessionLabeler } from "./sessionLa
 import {
   type AgentResult,
   type AgentRunContext,
+  type AgentToolErrorEvent,
   type AgentUsage,
   agent,
   DEADLINE_RESERVE_MS,
@@ -421,6 +422,7 @@ type RunParams = {
   todoTracker?: TodoTracker | undefined;
   onActivityTimeout?: (() => void) | undefined;
   onToolUse?: ((event: { toolName: string; input: unknown }) => void) | undefined;
+  onToolError?: ((event: AgentToolErrorEvent) => void) | undefined;
   onSystemEvent?: ((event: ClaudeSystemEvent) => void) | undefined;
   onLimitRejected: (resetAt: Date) => void;
 };
@@ -464,6 +466,8 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
   function withLabel(label: string, message: string): string {
     return label === ORCHESTRATOR_LABEL ? message : formatWithLabel(label, message);
   }
+  // the orchestrator's tool calls awaiting a result, by tool_use id: a result names only the id
+  const orchestratorToolNames = new Map<string, string>();
 
   // one ThinkingTimer per session — sharing a single timer across sessions
   // conflated cross-session interleaving as parent thinking time. each timer
@@ -560,6 +564,8 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
               input: block.input,
             });
           }
+          if (label === ORCHESTRATOR_LABEL && block.id)
+            orchestratorToolNames.set(block.id, toolName);
           timerFor(label).markToolCall();
           const inputFormatted = formatJsonValue(block.input || {});
           const toolCallLine =
@@ -648,8 +654,11 @@ export async function runClaude(params: RunParams): Promise<ClaudeRunResult> {
                     .join("\n")
                 : String(block.content);
 
+          const toolName = orchestratorToolNames.get(block.tool_use_id ?? "");
+          orchestratorToolNames.delete(block.tool_use_id ?? "");
           if (block.is_error) {
             log.info(withLabel(label, `» tool error: ${outputContent}`));
+            if (toolName) params.onToolError?.({ toolName, error: outputContent });
           } else {
             log.debug(withLabel(label, `» tool output: ${outputContent}`));
           }
@@ -1533,6 +1542,7 @@ export const claude = agent({
       todoTracker: ctx.todoTracker,
       onActivityTimeout: ctx.onActivityTimeout,
       onToolUse: ctx.onToolUse,
+      onToolError: ctx.onToolError,
       onSystemEvent: gateServer.trackTask,
       onLimitRejected: (resetAt) => {
         ctx.toolState.limitResetAt = resetAt;

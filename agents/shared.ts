@@ -123,6 +123,12 @@ export interface AgentToolUseEvent {
   output?: string | undefined;
 }
 
+/** an orchestrator tool call that failed, as the agent saw it, whatever refused it (our server, GitHub, a repo plugin). */
+export interface AgentToolErrorEvent {
+  toolName: string;
+  error: string;
+}
+
 /**
  * Result returned by agent execution
  */
@@ -211,6 +217,7 @@ export interface AgentRunContext {
    */
   onTurnRecovered?: (() => void) | undefined;
   onToolUse?: ((event: AgentToolUseEvent) => void) | undefined;
+  onToolError?: ((event: AgentToolErrorEvent) => void) | undefined;
   /**
    * Pullfrog API JWT scoped to this run. agents only need this when they
    * have to write state back to Pullfrog mid-run (today: opencode.ts uses

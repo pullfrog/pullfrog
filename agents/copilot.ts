@@ -49,6 +49,7 @@ import { runPostRunRetryLoop } from "./postRun.ts";
 import {
   type AgentResult,
   type AgentRunContext,
+  type AgentToolErrorEvent,
   type AgentToolUseEvent,
   type AgentUsage,
   agent,
@@ -421,6 +422,7 @@ type RunParams = {
   priorTotals: UsageTotals;
   onActivityTimeout?: (() => void) | undefined;
   onToolUse?: ((event: AgentToolUseEvent) => void) | undefined;
+  onToolError?: ((event: AgentToolErrorEvent) => void) | undefined;
   todoTrackerCancel?: (() => void) | undefined;
 };
 
@@ -475,6 +477,9 @@ async function runCopilot(params: RunParams): Promise<CopilotRunResult> {
         pendingTools.delete(event.data.toolCallId);
         if (event.data.error) log.info(`» tool error: ${event.data.error.message}`);
         if (!started) return;
+        if (event.data.error) {
+          params.onToolError?.({ toolName: started.toolName, error: event.data.error.message });
+        }
         params.onToolUse?.({
           toolName: started.toolName,
           input: started.input,
@@ -650,6 +655,7 @@ export const copilot = agent({
       keyless: credential.keyless,
       usageDir: copilotHome,
       todoTrackerCancel: () => ctx.todoTracker?.cancel(),
+      onToolError: ctx.onToolError,
     };
     const initial = await runCopilot({
       ...runnerArgs,

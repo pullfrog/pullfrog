@@ -384,6 +384,8 @@ interface PullRequestSynchronizeEvent extends BasePayloadEvent {
   branch: string;
   /** SHA before the push -- used to compute incremental range-diff between PR versions */
   before_sha: string;
+  /** the base branch's tip when `before_sha` was reviewed, which a restack or a merged parent leaves behind */
+  before_base_sha?: string | undefined;
 }
 
 interface UnknownEvent extends BasePayloadEvent {

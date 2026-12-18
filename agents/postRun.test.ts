@@ -42,7 +42,7 @@ describe("getUnsubmittedReview", () => {
       getUnsubmittedReview(
         makeCtx({
           selectedMode: "Review",
-          review: { id: 1, nodeId: "n", reviewedSha: undefined },
+          review: { id: 1, nodeId: "n", reviewedSha: undefined, reviewedBaseSha: undefined },
         })
       )
     ).toBeNull();

@@ -582,9 +582,11 @@ export const bundledProviders = {
         effort: ["minimal", "low", "medium", "high", "xhigh"],
         openRouterEffort: ["minimal", "low", "medium", "high", "xhigh", "max"],
         openRouterResolve: "openrouter/meta/muse-spark-1.3-contributor",
-        // models.dev deprecated Meta's direct contributor id on 2026-12-14, with no
-        // successor; OpenRouter still serves the same model, the route every run took.
-        fallback: "openrouter/muse-spark-contributor",
+        // models.dev deprecated Meta's direct contributor id on 2026-12-14, and
+        // OpenRouter and Vercel dropped theirs by 2026-12-17. a pick made for price
+        // lands on Meta's cheap tier, as Zen's free one landed on Big Pickle, not on
+        // the Standard tier at 12x the rate.
+        fallback: "meta/muse-ember",
       },
     },
   }),
@@ -1676,6 +1678,9 @@ export const bundledProviders = {
         resolve: "openrouter/meta/muse-spark-1.3-contributor",
         effort: ["minimal", "low", "medium", "high", "xhigh", "max"],
         openRouterResolve: "openrouter/meta/muse-spark-1.3-contributor",
+        // OpenRouter stopped serving the contributor tier by 2026-12-17 (404, gone
+        // from /api/v1/models) and no route still lists it; see the `meta` entry.
+        fallback: "openrouter/muse-ember",
       },
       // Mistral's flagship (public preview, 2026-10-06), on the routers and
       // Zen only: the catalog carries no direct Mistral provider.
@@ -2452,10 +2457,6 @@ function checkLadders(): void {
 // Muse Spark 1.3 48, DeepSeek V4.1 Flash 39, GPT-6 Luna 38; 2026-10-30:
 // MiniMax M3.1 Flash 42), so every surface that lists the menu reads best-first.
 export const OSS_MODEL_ALLOWLIST: readonly string[] = [
-  // opt-in: 0.86x the old default on the measured mix, and Meta trains on the
-  // traffic — fine for public code on headless runs, the human decided
-  // 2026-09-11. unmeasured on a real run; not the default until it is.
-  "openrouter/muse-spark-contributor",
   // replaced MiniMax M2 (M2.7, 3-4x the default) on 2026-10-30; no OSS repo held M2.
   "openrouter/minimax-flash",
   "deepseek/deepseek-flash",

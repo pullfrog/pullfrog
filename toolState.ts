@@ -79,6 +79,8 @@ export interface RepoToolState {
   issueNumber?: number;
   // PR HEAD sha at checkout time — used to detect new commits pushed during a review
   checkoutSha?: string | undefined;
+  // the base branch's tip at that checkout
+  baseSha?: string | undefined;
   // commentable lines per file at checkoutSha — captured during checkout_pr so
   // review-time inline-comment validation matches the diff GitHub will anchor
   // to (commit_id=checkoutSha). without this, a PR update between checkout and
@@ -101,6 +103,8 @@ export interface RepoToolState {
   // SHA to diff incrementally against — set from event payload on first checkout,
   // then from checkoutSha when review.ts detects new commits mid-review
   beforeSha?: string;
+  // the base branch's tip when beforeSha was reviewed
+  beforeBaseSha?: string | undefined;
   diffCoverage?: DiffCoverageState | undefined;
 }
 
@@ -160,6 +164,10 @@ export interface ToolState {
   // create_pull_request_review calls refused for an inline comment with no text,
   // bounded by MAX_EMPTY_COMMENT_REFUSALS.
   emptyCommentRefusals: number;
+  // the latest error an orchestrator create_pull_request_review call failed with, as the agent saw
+  // it: one object per failure, so the post-run gate can tell a refusal repeated after a resume from
+  // one left over from before it (#1893). a blank one names nothing to compare, so it is recorded as none.
+  reviewRefusal?: { error: string } | undefined;
   backgroundProcesses: Map<string, BackgroundProcess>;
   // calls to mutating tools still running. an agent that dies mid-call can still post the review or
   // summary it was writing, so a review run's verdict waits on these before reading the state (#1869).
@@ -172,6 +180,7 @@ export interface ToolState {
     id: number;
     nodeId: string;
     reviewedSha: string | undefined;
+    reviewedBaseSha: string | undefined;
   };
   // a review submission that failed without telling whether GitHub published it anyway: the draft
   // it left, or for a one-step submission the window it was in flight. the next submission settles

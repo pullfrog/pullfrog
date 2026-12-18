@@ -894,6 +894,7 @@ export function CreatePullRequestReviewTool(ctx: ToolContext) {
           // store old checkoutSha as beforeSha so the next checkout_pr computes an incremental diff.
           // checkoutSha stays put: only checkout_pr moves it, so a resubmission before that is a duplicate (#1853)
           primary.beforeSha = fromSha;
+          primary.beforeBaseSha = primary.baseSha;
 
           log.info(
             `new commits detected during review: ${fromSha.slice(0, 7)}..${toSha.slice(0, 7)}`
@@ -1343,6 +1344,7 @@ async function recordSubmittedReview(
     id: params.review.id,
     nodeId: params.review.node_id,
     reviewedSha: params.reviewedSha,
+    reviewedBaseSha: primaryRepoState(ctx.toolState).baseSha,
   };
   if (ctx.toolState.approval) {
     // the verdict was recorded before submission (so it survives cleanup); now that
@@ -1411,10 +1413,15 @@ export async function adoptPostedReview(ctx: ToolContext): Promise<void> {
  */
 export async function reportReviewNodeId(
   ctx: ToolContext,
-  params: { nodeId: string; reviewedSha: string | undefined }
+  params: {
+    nodeId: string;
+    reviewedSha: string | undefined;
+    reviewedBaseSha: string | undefined;
+  }
 ): Promise<void> {
   await patchWorkflowRunFields(ctx, {
     reviewNodeId: params.nodeId,
     reviewedCommitSha: params.reviewedSha,
+    reviewedBaseSha: params.reviewedBaseSha,
   });
 }

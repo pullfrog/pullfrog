@@ -91,6 +91,7 @@ import { REVIEWER_AGENT_NAME, REVIEWER_DESCRIPTION, REVIEWER_SYSTEM_PROMPT } fro
 import {
   type AgentResult,
   type AgentRunContext,
+  type AgentToolErrorEvent,
   type AgentToolUseEvent,
   type AgentUsage,
   agent,
@@ -709,6 +710,7 @@ type RunParams = {
   todoTracker?: TodoTracker | undefined;
   onActivityTimeout?: (() => void) | undefined;
   onToolUse?: ((event: AgentToolUseEvent) => void) | undefined;
+  onToolError?: ((event: AgentToolErrorEvent) => void) | undefined;
 };
 
 type CodexRunResult = AgentResult & { threadId?: string | undefined };
@@ -882,7 +884,10 @@ async function runCodex(params: RunParams): Promise<CodexRunResult> {
           input: item.arguments,
           output: mcpShellOutput(item),
         });
-        if (item.error) log.info(`» tool error: ${item.error.message}`);
+        if (item.error) {
+          log.info(`» tool error: ${item.error.message}`);
+          params.onToolError?.({ toolName: item.tool, error: item.error.message });
+        }
         return;
       case "file_change":
         if (phase === "completed") {
@@ -1199,6 +1204,7 @@ export const codex = agent({
       todoTracker: ctx.todoTracker,
       model: resolveCodexModel(ctx),
       resumeArgs: (threadId: string) => resumeArgs(threadId, CYBER_FLAG_PROMPT),
+      onToolError: ctx.onToolError,
     };
     const initial = await runCodexPastCyberFlags({
       ...runnerArgs,
