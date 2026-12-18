@@ -139,6 +139,8 @@ const BYOK_ONLY_MODELS = new Set<string>([
   "github-copilot/mai-code-flash",
   // OpenRouter dropped every LongCat on 2026-11-21.
   "opencode-go/longcat",
+  // OpenRouter serves it, but models.dev lists no OpenRouter route yet (2026-12-18).
+  "google/gemini-helium",
 ]);
 
 describe("openRouterResolve completeness", () => {

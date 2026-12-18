@@ -320,6 +320,13 @@ export const bundledProviders = {
         effort: ["low", "medium", "high", "xhigh"],
         openRouterResolve: "openrouter/google/gemini-4-hydrogen",
       },
+      // hydrogen's successor at the same price (2026-12-18). direct only until models.dev
+      // lists it on the routers, then gemini-hydrogen folds into it.
+      "gemini-helium": {
+        displayName: "Gemini Helium",
+        resolve: "google/gemini-helium",
+        effort: ["minimal", "low", "medium", "high", "xhigh"],
+      },
       // gemini 4's fast frontier coding tier, priced below pro ($3/$15 vs $4/$20), so a
       // separate pick whose review subagents stay on neon.
       "gemini-neon": {
