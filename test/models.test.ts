@@ -98,7 +98,7 @@ const BYOK_ONLY_MODELS = new Set<string>([
   "vercel/gpt-terra",
   "vercel/gpt-luna",
   "vercel/gemini-pro",
-  "vercel/gemini-hydrogen",
+  "vercel/gemini-helium",
   "vercel/gemini-neon",
   "vercel/gemini-flash",
   "vercel/deepseek-pro",

@@ -314,19 +314,18 @@ export const bundledProviders = {
       },
       // gemini 4's fast tier at twice 3.8 flash's price, so a separate pick rather than
       // a gemini-flash bump that would silently double what flash users pay.
-      "gemini-hydrogen": {
-        displayName: "Gemini Hydrogen",
-        resolve: "google/gemini-4-hydrogen",
-        effort: ["low", "medium", "high", "xhigh"],
-        openRouterResolve: "openrouter/google/gemini-4-hydrogen",
-      },
-      // hydrogen's successor at the same price (2026-12-18). direct only until models.dev
-      // lists it on the routers, then gemini-hydrogen folds into it.
       "gemini-helium": {
         displayName: "Gemini Helium",
         resolve: "google/gemini-helium",
         effort: ["minimal", "low", "medium", "high", "xhigh"],
         openRouterResolve: "openrouter/google/gemini-helium",
+      },
+      // Google replaced Hydrogen with Helium at the same price on 2026-12-18, so stored
+      // Hydrogen picks fold into it. Zen and Copilot don't list Helium yet.
+      "gemini-hydrogen": {
+        displayName: "Gemini Hydrogen",
+        resolve: "google/gemini-4-hydrogen",
+        fallback: "google/gemini-helium",
       },
       // gemini 4's fast frontier coding tier, priced below pro ($3/$15 vs $4/$20), so a
       // separate pick whose review subagents stay on neon.
@@ -1566,13 +1565,18 @@ export const bundledProviders = {
         resolve: "openrouter/google/gemini-4-carbon",
         fallback: "openrouter/gemini-pro",
       },
-      // see google/gemini-hydrogen. pinned to the id: `~google/gemini-flash-latest`
-      // below still serves 3.8 flash.
+      // see google/gemini-helium. pinned to the id.
+      "gemini-helium": {
+        displayName: "Gemini Helium",
+        resolve: "openrouter/google/gemini-helium",
+        effort: ["minimal", "low", "medium", "high", "xhigh"],
+        openRouterResolve: "openrouter/google/gemini-helium",
+      },
+      // see google/gemini-hydrogen.
       "gemini-hydrogen": {
         displayName: "Gemini Hydrogen",
         resolve: "openrouter/google/gemini-4-hydrogen",
-        effort: ["low", "medium", "high", "xhigh"],
-        openRouterResolve: "openrouter/google/gemini-4-hydrogen",
+        fallback: "openrouter/gemini-helium",
       },
       // see google/gemini-neon. pinned to the id.
       "gemini-neon": {
@@ -1583,13 +1587,10 @@ export const bundledProviders = {
       },
       "gemini-flash": {
         displayName: "Gemini Flash",
-        resolve: "openrouter/~google/gemini-flash-latest",
-        // a floating pointer, not a pinned id — it already serves 3.8, so this
-        // entry tracks its siblings' generation bumps for free. the ladder still
-        // mirrors exactly: claude-code hard-errors on an out-of-range `--effort`.
+        // not `~google/gemini-flash-latest`: it moved to Helium on 2026-12-18, twice 3.8's price.
+        resolve: "openrouter/google/gemini-3.8-flash",
         effort: ["low", "medium", "high"],
-        openRouterResolve: "openrouter/~google/gemini-flash-latest",
-        pinned: true,
+        openRouterResolve: "openrouter/google/gemini-3.8-flash",
       },
       grok: {
         displayName: "Grok",
@@ -1773,7 +1774,12 @@ export const bundledProviders = {
       "gemini-hydrogen": {
         displayName: "Gemini Hydrogen",
         resolve: "vercel/google/gemini-4-hydrogen",
-        effort: ["low", "medium", "high", "xhigh"],
+        fallback: "vercel/gemini-helium",
+      },
+      "gemini-helium": {
+        displayName: "Gemini Helium",
+        resolve: "vercel/google/gemini-helium",
+        effort: ["minimal", "low", "medium", "high", "xhigh"],
       },
       "gemini-neon": {
         displayName: "Gemini Neon",
