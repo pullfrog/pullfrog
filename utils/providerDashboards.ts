@@ -14,7 +14,7 @@
  * Taken from the provider's own docs, because the host answers a probe with a
  * Cloudflare challenge or a catch-all login redirect that no junk path can
  * distinguish: OpenAI, xAI, DeepSeek, `claude.ai`, `chatgpt.com`, Google,
- * OpenRouter, Vercel, `grok.com`. Fragment routes (`#…`) never reach a server,
+ * OpenRouter, Vercel, `grok.com`, Mistral (2026-12-18). Fragment routes (`#…`) never reach a server,
  * so those rest on the docs alone. `console.anthropic.com` and
  * `platform.moonshot.ai` both 301 now, so the entries name the hosts they land
  * on.
@@ -125,6 +125,12 @@ export const PROVIDER_DASHBOARDS: Record<string, ProviderDashboard> = {
     name: "MiniMax M Plan",
     billing: "https://platform.minimax.io/console/plan",
     keys: "https://platform.minimax.io/console/plan",
+  },
+  mistral: {
+    name: "Mistral",
+    billing: "https://admin.mistral.ai/organization/billing",
+    usage: "https://admin.mistral.ai/organization/usage",
+    keys: "https://console.mistral.ai/api-keys",
   },
   opencode: {
     name: "OpenCode Zen",

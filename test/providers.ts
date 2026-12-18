@@ -122,6 +122,13 @@ export const providers: ProviderEntry[] = [
     noCiCredential: true,
   },
   {
+    // no MISTRAL_API_KEY in CI yet. `openrouter/*` keeps both models under test meanwhile.
+    name: "mistral",
+    flagship: "mistral/mistral-large",
+    agent: "opencode",
+    noCiCredential: true,
+  },
+  {
     // one gateway key fronts every vendor; sonnet is the standard tier there too.
     name: "vercel",
     flagship: "vercel/claude-sonnet",

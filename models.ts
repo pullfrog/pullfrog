@@ -645,6 +645,28 @@ export const bundledProviders = {
       },
     },
   }),
+  // Mistral's own API. models.dev carries `mistral` (npm `@ai-sdk/mistral`), so like `meta` this is
+  // a registry entry and nothing more.
+  mistral: provider({
+    displayName: "Mistral",
+    envVars: ["MISTRAL_API_KEY"],
+    models: {
+      // Large 4 always reasons: since 2026-10-29 Mistral answers `none` with a 400.
+      "mistral-large": {
+        displayName: "Mistral Large",
+        resolve: "mistral/mistral-large-4",
+        effort: ["low", "medium", "high"],
+        openRouterResolve: "openrouter/mistralai/mistral-large-4-0",
+        preferred: true,
+      },
+      "mistral-flash": {
+        displayName: "Mistral Flash",
+        resolve: "mistral/mistral-5-flash",
+        effort: ["low", "high", "max"],
+        openRouterResolve: "openrouter/mistralai/mistral-5-flash",
+      },
+    },
+  }),
   opencode: provider({
     displayName: "OpenCode Zen",
     envVars: ["OPENCODE_API_KEY"],
@@ -875,6 +897,7 @@ export const bundledProviders = {
         displayName: "Mistral Large",
         resolve: "opencode/mistral-large-4",
         effort: ["none", "high"],
+        openRouterEffort: ["low", "medium", "high"],
         openRouterResolve: "openrouter/mistralai/mistral-large-4-0",
       },
       "gpt-5-nano": {
@@ -1691,16 +1714,15 @@ export const bundledProviders = {
         // from /api/v1/models) and no route still lists it; see the `meta` entry.
         fallback: "openrouter/muse-ember",
       },
-      // Mistral's flagship (public preview, 2026-10-06), on the routers and
-      // Zen only: the catalog carries no direct Mistral provider.
+      // Mistral's flagship (public preview, 2026-10-06).
       "mistral-large": {
         displayName: "Mistral Large",
         resolve: "openrouter/mistralai/mistral-large-4-0",
-        effort: ["none", "high"],
+        effort: ["low", "medium", "high"],
         openRouterResolve: "openrouter/mistralai/mistral-large-4-0",
       },
       // Mistral 5 Flash (2026-12-17): 1M context at about a tenth of Large's
-      // price, on the routers only (Zen doesn't serve it).
+      // price (Zen doesn't serve it).
       "mistral-flash": {
         displayName: "Mistral Flash",
         resolve: "openrouter/mistralai/mistral-5-flash",
