@@ -44,7 +44,7 @@ import { reportUsageLimit } from "./usageLimit.ts";
 
 /**
  * Best-effort cleanup shared by both run-end paths:
- *   1. post-review cleanup (dispatch follow-up re-review on submitted reviews)
+ *   1. post-review cleanup (report the review done, so the server follows up on later pushes)
  *   2. persist the agent-edited PR summary tmpfile
  *   3. persist the agent-edited repo-level learnings tmpfile
  *   4. persist the agent-edited cross-repo learnings tmpfile (--xrepo runs)

@@ -879,8 +879,8 @@ export function CreatePullRequestReviewTool(ctx: ToolContext) {
           : undefined;
 
         // reviewedSha = what the agent actually reviewed (checkout SHA), not the
-        // submission anchor (current HEAD). this ensures postReviewCleanup dispatches
-        // a follow-up if the agent doesn't handle new commits inline.
+        // submission anchor (current HEAD). the server follows up on commits pushed past
+        // it if the agent doesn't handle them inline.
         await recordSubmittedReview(ctx, {
           review: result.data,
           reviewedSha: primary.checkoutSha ?? params.commit_id,
@@ -1423,5 +1423,6 @@ export async function reportReviewNodeId(
     reviewNodeId: params.nodeId,
     reviewedCommitSha: params.reviewedSha,
     reviewedBaseSha: params.reviewedBaseSha,
+    followUp: true,
   });
 }

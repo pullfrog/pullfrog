@@ -819,7 +819,6 @@ export async function main(): Promise<MainResult> {
       botUserId: runContext.repoSettings.botUserId,
       prepushScript: runContext.repoSettings.prepushScript,
       prApproveEnabled: runContext.repoSettings.prApproveEnabled,
-      reviewDrafts: runContext.repoSettings.reviewDrafts,
       autoMergeEnabled: runContext.repoSettings.autoMergeEnabled,
       signedCommits: runContext.repoSettings.signedCommits,
       repoIntelligence: runContext.repoSettings.repoIntelligence,
