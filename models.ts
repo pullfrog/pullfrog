@@ -321,7 +321,7 @@ export const bundledProviders = {
         openRouterResolve: "openrouter/google/gemini-helium",
       },
       // Google replaced Hydrogen with Helium at the same price on 2026-12-18, so stored
-      // Hydrogen picks fold into it. Zen and Copilot don't list Helium yet.
+      // Hydrogen picks fold into it. Copilot doesn't list Helium yet.
       "gemini-hydrogen": {
         displayName: "Gemini Hydrogen",
         resolve: "google/gemini-4-hydrogen",
@@ -807,12 +807,18 @@ export const bundledProviders = {
         resolve: "opencode/gemini-4-carbon",
         fallback: "opencode/gemini-pro",
       },
+      // see google/gemini-helium.
+      "gemini-helium": {
+        displayName: "Gemini Helium",
+        resolve: "opencode/gemini-helium",
+        effort: ["minimal", "low", "medium", "high", "xhigh"],
+        openRouterResolve: "openrouter/google/gemini-helium",
+      },
       // see google/gemini-hydrogen.
       "gemini-hydrogen": {
         displayName: "Gemini Hydrogen",
         resolve: "opencode/gemini-4-hydrogen",
-        effort: ["low", "medium", "high", "xhigh"],
-        openRouterResolve: "openrouter/google/gemini-4-hydrogen",
+        fallback: "opencode/gemini-helium",
       },
       // see google/gemini-neon.
       "gemini-neon": {
@@ -926,7 +932,7 @@ export const bundledProviders = {
       },
       "muse-ember": {
         displayName: "Muse Ember",
-        resolve: "opencode/muse-ember-1.0",
+        resolve: "opencode/muse-ember-1.1",
         effort: ["minimal", "low", "medium", "high", "xhigh", "max"],
         openRouterResolve: "openrouter/meta/muse-ember-1.1",
       },
