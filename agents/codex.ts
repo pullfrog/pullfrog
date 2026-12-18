@@ -137,8 +137,7 @@ async function installCodexCli(): Promise<string> {
 }
 
 /** the slugs the pinned CLI ships in its catalog. an empty `CODEX_HOME` keeps every credential out. */
-async function readCodexCatalog(): Promise<string[]> {
-  const cliPath = await installCodexCli();
+async function readCodexCatalog(cliPath: string): Promise<string[]> {
   const codexHome = mkdtempSync(join(tmpdir(), "pullfrog-codex-catalog-"));
   const result = await spawn({
     cmd: cliPath,
@@ -150,9 +149,14 @@ async function readCodexCatalog(): Promise<string[]> {
   return catalog.models.map((model) => model.slug);
 }
 
-/** false too when the CLI cannot be installed or read: opencode can still serve the run. */
+/**
+ * false too when the platform has no codex binary or the installed CLI's catalog can't be read:
+ * opencode can still serve the run. a failed install throws instead, since opencode's install
+ * fails on the same runner (all 20 such fallbacks in a day, #1902).
+ */
 export async function codexKnowsModel(specifier: string): Promise<boolean> {
-  const slugs = await yes.try(readCodexCatalog());
+  if (!CODEX_TARGETS[`${process.platform}-${process.arch}`]) return false;
+  const slugs = await yes.try(readCodexCatalog(await installCodexCli()));
   if (!(slugs instanceof Error)) return slugs.includes(stripProviderPrefix(specifier));
   log.warning(`» couldn't read the bundled codex catalog: ${slugs.message}`);
   return false;
@@ -815,6 +819,10 @@ async function runCodex(params: RunParams): Promise<CodexRunResult> {
   let streamError: string | null = null;
   let lastProviderError: string | null = null;
   let stdoutBuffer = "";
+  // a reconnect announces itself on stdout, so a model at capacity keeps both idle clocks alive
+  // for the whole job (#1903). only a non-`error` event counts as progress here.
+  const reconnects = new AbortController();
+  let lastProgressAt = performance.now();
 
   // codex fires `turn.completed` once PER TURN, not once at the end, so usage
   // accumulates.
@@ -910,6 +918,7 @@ async function runCodex(params: RunParams): Promise<CodexRunResult> {
   }
 
   function onEvent(event: ThreadEvent): void {
+    if (event.type !== "error") lastProgressAt = performance.now();
     switch (event.type) {
       case "thread.started":
         threadId = event.thread_id;
@@ -930,6 +939,10 @@ async function runCodex(params: RunParams): Promise<CodexRunResult> {
         // codex reports its retries here too ("Reconnecting... 2/5"); a fatal one also exits 1
         streamError = event.message;
         log.info(`» codex error: ${event.message}`);
+        if (performance.now() - lastProgressAt > AGENT_ACTIVITY_TIMEOUT_MS) {
+          const minutes = Math.round((performance.now() - lastProgressAt) / 60_000);
+          reconnects.abort(new Error(`codex made no progress for ${minutes}m: ${event.message}`));
+        }
         return;
       case "item.started":
         if (!collabTool(event.item)) onItem(event.item, "started");
@@ -959,6 +972,7 @@ async function runCodex(params: RunParams): Promise<CodexRunResult> {
       env: params.env,
       activityTimeout: AGENT_ACTIVITY_TIMEOUT_MS,
       onActivityTimeout: params.onActivityTimeout,
+      signal: reconnects.signal,
       // stdin MUST be `ignore`: codex reads a piped stdin as an extra `<stdin>`
       // prompt block and blocks on EOF, so an inherited pipe hangs the run
       // before the first model call.
