@@ -326,6 +326,7 @@ export const bundledProviders = {
         displayName: "Gemini Helium",
         resolve: "google/gemini-helium",
         effort: ["minimal", "low", "medium", "high", "xhigh"],
+        openRouterResolve: "openrouter/google/gemini-helium",
       },
       // gemini 4's fast frontier coding tier, priced below pro ($3/$15 vs $4/$20), so a
       // separate pick whose review subagents stay on neon.
