@@ -1690,6 +1690,14 @@ export const bundledProviders = {
         effort: ["none", "high"],
         openRouterResolve: "openrouter/mistralai/mistral-large-4-0",
       },
+      // Mistral 5 Flash (2026-12-17): 1M context at about a tenth of Large's
+      // price, on the routers only (Zen doesn't serve it).
+      "mistral-flash": {
+        displayName: "Mistral Flash",
+        resolve: "openrouter/mistralai/mistral-5-flash",
+        effort: ["low", "high", "max"],
+        openRouterResolve: "openrouter/mistralai/mistral-5-flash",
+      },
     },
   }),
   vercel: provider({
@@ -1811,6 +1819,11 @@ export const bundledProviders = {
         displayName: "Mistral Large",
         resolve: "vercel/mistral/mistral-large-4",
         effort: ["none", "high"],
+      },
+      "mistral-flash": {
+        displayName: "Mistral Flash",
+        resolve: "vercel/mistral/mistral-5-flash",
+        effort: ["none", "low", "medium", "high"],
       },
     },
   }),
