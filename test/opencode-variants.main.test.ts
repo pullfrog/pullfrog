@@ -3,11 +3,15 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OpenCode } from "@opencode/client";
+import { isServiceUnavailableError, OpenCode } from "@opencode/client";
 import { afterAll, expect, it } from "vitest";
 import { installOpencodeCli, minimaxEffortVariants } from "../agents/opencodeShared.ts";
 import { bundledProviders, getModelEnvVars, installProviders, modelAliases } from "../models.ts";
-import { openCodeHomeEnv, seedModelsCatalog } from "../utils/openCodeModels.ts";
+import {
+  awaitPluginActivation,
+  openCodeHomeEnv,
+  seedModelsCatalog,
+} from "../utils/openCodeModels.ts";
 import { applyPublishedCatalogs, fetchPublishedCatalogs } from "../utils/publishedCatalogs.ts";
 
 /**
@@ -62,7 +66,12 @@ it("opencode V2 declares every rung of every catalogued effort ladder", async ()
     baseUrl,
     headers: { authorization: `Basic ${btoa(`opencode:${password}`)}` },
   });
-  const listed = await client.model.list({ location: { directory: home } });
+  // a loaded runner refuses while plugins are still activating, as a run's server does
+  const listed = await awaitPluginActivation({
+    name: "opencode models",
+    run: () => client.model.list({ location: { directory: home } }),
+    isRefusal: (error) => isServiceUnavailableError(error) && error.service === "plugin",
+  });
   const declared = new Map(
     listed.data.map((model) => [
       `${model.providerID}/${model.modelID}`,
@@ -78,4 +87,4 @@ it("opencode V2 declares every rung of every catalogued effort ladder", async ()
       : [];
   });
   expect(dropped).toEqual([]);
-}, 120_000);
+}, 150_000);

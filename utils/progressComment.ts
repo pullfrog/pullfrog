@@ -46,6 +46,7 @@ export interface ProgressCommentOctokit {
         repo: string;
         issue_number: number;
         body: string;
+        request?: { signal: AbortSignal };
       }) => Promise<CommentResponse>;
       getComment: (params: {
         owner: string;
@@ -71,6 +72,7 @@ export interface ProgressCommentOctokit {
         pull_number: number;
         comment_id: number;
         body: string;
+        request?: { signal: AbortSignal };
       }) => Promise<CommentResponse>;
       getReviewComment: (params: {
         owner: string;
@@ -96,6 +98,11 @@ interface ApiCtx {
   octokit: ProgressCommentOctokit;
   owner: string;
   repo: string;
+}
+
+interface CreateCtx extends ApiCtx {
+  /** bounds both create calls; once aborted, the review-reply fallback is not attempted */
+  signal?: AbortSignal;
 }
 
 /**
@@ -208,10 +215,11 @@ export interface CreatedProgressComment {
  * (PR # === issue # in GitHub's number space, so `pullNumber` doubles as the fallback target.)
  */
 export async function createLeapingProgressComment(
-  ctx: ApiCtx,
+  ctx: CreateCtx,
   target: CreateProgressCommentTarget,
   body: string
 ): Promise<CreatedProgressComment> {
+  const request = { signal: ctx.signal ?? new AbortController().signal };
   if (target.kind === "reviewReply") {
     try {
       const result = await ctx.octokit.rest.pulls.createReplyForReviewComment({
@@ -220,6 +228,7 @@ export async function createLeapingProgressComment(
         pull_number: target.pullNumber,
         comment_id: target.replyToCommentId,
         body,
+        request,
       });
       return {
         comment: { id: result.data.id, type: "review" },
@@ -227,6 +236,8 @@ export async function createLeapingProgressComment(
         html_url: result.data.html_url,
       };
     } catch (error) {
+      // an aborted reply may still have posted, so a fallback could duplicate it
+      if (ctx.signal?.aborted) throw error;
       // console.warn (not the action-flavored log.warning) because this helper runs in
       // both the action runtime and the Next.js webhook context, and we don't want a
       // ::warning:: GitHub Actions annotation leaking into Vercel logs.
@@ -239,6 +250,7 @@ export async function createLeapingProgressComment(
         repo: ctx.repo,
         issue_number: target.pullNumber,
         body,
+        request,
       });
       return {
         comment: { id: fallback.data.id, type: "issue" },
@@ -252,6 +264,7 @@ export async function createLeapingProgressComment(
     repo: ctx.repo,
     issue_number: target.issueNumber,
     body,
+    request,
   });
   return {
     comment: { id: result.data.id, type: "issue" },

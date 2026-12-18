@@ -152,6 +152,8 @@ export type CheckoutPrResult = {
   diffPath: string;
   impactPath?: string | undefined;
   incrementalDiffPath?: string | undefined;
+  /** the PR's net changes are identical to the last reviewed version, so there is no delta to read */
+  unchangedSinceReview: boolean;
   /** the PR is owed a whole-PR re-read: see `wholePrPassDue` */
   wholePrPass: boolean;
   toc: string;
@@ -992,12 +994,16 @@ export function CheckoutPrTool(ctx: ToolContext) {
     primary.commentableLinesPullNumber = pull_number;
     primary.commentableLinesCheckoutSha = checkoutSha;
 
+    const wholePrPass = primary.beforeSha !== undefined && (await wholePrPassDue(ctx, pull_number));
+    // an unchanged patch owed no whole-PR pass has nothing to read, so no TOC checklist (#1909)
+    const noDiffToRead = incrementalEmpty && !wholePrPass;
     const incrementalInstructions = incrementalDiffPath
       ? `IMPORTANT: incrementalDiffPath contains ONLY the changes since the last reviewed version ` +
         `(computed via range-diff), and it — not diffPath's TOC — is this review's coverage checklist. ` +
         `read it FIRST and in full, then read only the diffPath ranges the delta needs for context. `
       : incrementalEmpty
-        ? `NOTE: the PR's net changes are identical to the last reviewed version (e.g. a rebase with no content change), so there is no new diff to cover. `
+        ? `NOTE: the PR's net changes are identical to the last reviewed version (e.g. a rebase with no content change), so there is no new diff to cover` +
+          (noDiffToRead ? `: do not read diffPath. ` : `. `)
         : incrementalUnavailable
           ? // say it FAILED rather than leaving the agent to infer "nothing changed"
             // from an absent field. only suggest diff-tree when the previous
@@ -1011,7 +1017,6 @@ export function CheckoutPrTool(ctx: ToolContext) {
               : `the previous revision was never fetched into this shallow checkout, so the full diff is the only option. `)
           : "";
 
-    const wholePrPass = primary.beforeSha !== undefined && (await wholePrPassDue(ctx, pull_number));
     const wholePrInstructions = wholePrPass
       ? `WHOLE-PR PASS: Pullfrog has reviewed this PR three or more times and the last two reviews judged no approach, so also read the whole diffPath, judge the PR as it now stands, and write the **Approach:** line; this review's scope is every line the PR changes. `
       : "";
@@ -1081,6 +1086,7 @@ export function CheckoutPrTool(ctx: ToolContext) {
       diffPath,
       impactPath,
       incrementalDiffPath,
+      unchangedSinceReview: incrementalEmpty,
       wholePrPass,
       toc: formatResult.toc,
       commitCount,
@@ -1092,9 +1098,11 @@ export function CheckoutPrTool(ctx: ToolContext) {
         incrementalInstructions +
         wholePrInstructions +
         `the diff file at diffPath contains a table of contents (TOC) at the top listing every changed file with its line range. ` +
-        `absent incrementalDiffPath, use the TOC line ranges as your checklist (entries marked \`generated\` are off it) and read specific files from the diff instead of reading the entire file. ` +
-        `for example, if the TOC says "src/foo.ts → lines 5-42", read lines 5-42 from diffPath to see that file's changes. ` +
-        `review files selectively based on relevance rather than reading everything sequentially. ` +
+        (noDiffToRead
+          ? ""
+          : `absent incrementalDiffPath, use the TOC line ranges as your checklist (entries marked \`generated\` are off it) and read specific files from the diff instead of reading the entire file. ` +
+            `for example, if the TOC says "src/foo.ts → lines 5-42", read lines 5-42 from diffPath to see that file's changes. ` +
+            `review files selectively based on relevance rather than reading everything sequentially. `) +
         `to inspect the PR's changed files, use diffPath — do NOT run \`git diff\` to re-derive what's already in diffPath. the formatted diff with line numbers is authoritative. ` +
         `if you ever do need a branch-vs-base diff via the git tool, use \`git diff --merge-base <base>\` (single call, includes uncommitted edits) or three-dot \`git diff <base>...HEAD\` (committed-only). bare \`<base>\` and two-dot \`<base>..HEAD\` are symmetric and pull in the inverse of every commit landed on \`<base>\` since the branch forked — the git tool will reject those forms when the divergence is detected. \`$(...)\` subshells are NOT expanded by the git tool. ` +
         `\`git log\` and \`git diff --stat\` are fine for commit-range overview, and \`git diff\` / \`git diff --cached\` are fine for inspecting *your own* uncommitted changes — but PR review content MUST come from diffPath. ` +
