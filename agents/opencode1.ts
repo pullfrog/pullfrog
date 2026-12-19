@@ -293,6 +293,9 @@ async function dispatchEvent(ctx: RunnerContext, event: EventSubscribeResponse):
   // is committed, which is also when the session goes idle.
 }
 
+/** above opencode 1.18's longest header-less backoff (`exponential` in `session/retry.ts`, 40s at its fifth try). */
+const OPENCODE_BACKOFF_MAX_MS = 60_000;
+
 /**
  * opencode retries a capped provider for as long as its `retry-after` says, days for a Go
  * cap, and publishes each retry only here: not on stderr and not as an error. ignored, the
@@ -308,12 +311,16 @@ function onProviderRetry(
   log.info(
     `» ${ctx.label} provider retry #${params.retry.attempt}: ${params.retry.message} (next in ${Math.round(waitMs / 1000)}s)`
   );
-  if (params.sessionID !== ctx.orchestratorSessionID) return;
-  const match = findProviderErrorMatch(params.retry.message);
-  if (match) ctx.diagnostic.lastProviderError = match.label;
+  if (params.sessionID === ctx.orchestratorSessionID) {
+    const match = findProviderErrorMatch(params.retry.message);
+    if (match) ctx.diagnostic.lastProviderError = match.label;
+  }
   // a shorter wait stays the watchdog's: a salvage re-prompt joins the run the server is still retrying
   if (!params.retry.action && waitMs <= AGENT_ACTIVITY_TIMEOUT_MS) return;
+  // a lens's too: it runs on the orchestrator's credential, and the turn would wait on it (#1917)
   ctx.terminalRetry = params.retry.message;
+  // with no `retry-after`, `next` is opencode's own backoff (seconds), not when the cap lifts
+  if (waitMs > OPENCODE_BACKOFF_MAX_MS) ctx.toolState.limitResetAt = new Date(params.retry.next);
   ctx.turnAbort.abort();
 }
 

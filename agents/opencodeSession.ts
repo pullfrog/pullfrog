@@ -134,6 +134,7 @@ export interface RunState {
   serverExitCause: ServerHandle["exitCause"];
   serverStderr: ServerHandle["recentStderr"];
   diagnostic: AgentDiagnostic;
+  toolState: AgentRunContext["toolState"];
 }
 
 export function createRunState(launch: OpencodeLaunch, sessionID: string): RunState {
@@ -160,6 +161,7 @@ export function createRunState(launch: OpencodeLaunch, sessionID: string): RunSt
     serverExitCause: launch.server.exitCause,
     serverStderr: launch.server.recentStderr,
     diagnostic: launch.diagnostic,
+    toolState: launch.ctx.toolState,
   };
 }
 

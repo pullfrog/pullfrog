@@ -350,16 +350,17 @@ function dispatchEvent(ctx: RunnerContext, event: OpenCodeEvent): void {
       return;
     case "session.step.failed":
       onProviderError(ctx, { sessionID: event.data.sessionID, error: event.data.error });
+      // V2 never retries a cap it reads as a quota ("usage limit"), but the error still says when it lifts
+      if (event.data.sessionID === ctx.orchestratorSessionID) keepLimitReset(ctx, event.data.error);
       return;
     case "session.retry.scheduled":
       onProviderError(ctx, { sessionID: event.data.sessionID, error: event.data.error });
       // a capped provider asks for days, and V2 keeps retrying at 15min a time. the watchdog would only
       // re-prompt into the same wait, so the turn ends now. `at` is capped; `retryAfterMs` is what it asked.
-      if (
-        event.data.sessionID === ctx.orchestratorSessionID &&
-        (event.data.error.retryAfterMs ?? 0) > AGENT_ACTIVITY_TIMEOUT_MS
-      ) {
+      // a lens's too: it runs on the orchestrator's credential, and the turn would wait on it (#1917)
+      if ((event.data.error.retryAfterMs ?? 0) > AGENT_ACTIVITY_TIMEOUT_MS) {
         ctx.terminalRetry = describeError(event.data.error);
+        keepLimitReset(ctx, event.data.error);
         ctx.turnAbort.abort();
       }
       return;
@@ -488,6 +489,12 @@ function onProviderError(
   const label =
     findProviderErrorMatch(message)?.label ?? (status >= 400 ? `HTTP ${status}` : undefined);
   if (label) ctx.diagnostic.lastProviderError = label;
+}
+
+/** the wait the provider asked for, kept as the reset a failed review's limit retry is scheduled from (#1917). */
+function keepLimitReset(ctx: RunnerContext, error: SessionStructuredError): void {
+  if (error.retryAfterMs === undefined) return;
+  ctx.toolState.limitResetAt = new Date(Date.now() + error.retryAfterMs);
 }
 
 /** best-effort: the close-time mirror catches up whatever a failed one missed. */
