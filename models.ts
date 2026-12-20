@@ -1229,6 +1229,12 @@ export const bundledProviders = {
         effort: ["low", "medium", "high", "xhigh", "max"],
         openRouterResolve: "openrouter/minimax/minimax-m4",
       },
+      "minimax-flash": {
+        displayName: "MiniMax Flash",
+        resolve: "opencode-go/minimax-m3.1-flash",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+        openRouterResolve: "openrouter/minimax/minimax-m3.1-flash",
+      },
       "minimax-m3": {
         displayName: "MiniMax M3",
         resolve: "opencode-go/minimax-m3",
