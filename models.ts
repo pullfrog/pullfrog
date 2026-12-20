@@ -859,6 +859,12 @@ export const bundledProviders = {
         resolve: "opencode/minimax-m3",
         openRouterResolve: "openrouter/minimax/minimax-m3",
       },
+      "minimax-flash": {
+        displayName: "MiniMax Flash",
+        resolve: "opencode/minimax-m3.1-flash",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+        openRouterResolve: "openrouter/minimax/minimax-m3.1-flash",
+      },
       // slug pins the m2 line for DB stability; resolve tracks the current m2.7.
       "minimax-m2.5": {
         displayName: "MiniMax M2",
@@ -896,6 +902,14 @@ export const bundledProviders = {
         effort: ["low", "medium", "xhigh"],
         openRouterEffort: [],
         openRouterResolve: "openrouter/qwen/qwen3.8-flash",
+      },
+      // Zen began serving paid Hy4 on 2026-12-20, at Go's list price.
+      hy4: {
+        displayName: "Hy4",
+        resolve: "opencode/hy4",
+        effort: ["none", "high"],
+        openRouterEffort: ["none", "low", "high"],
+        openRouterResolve: "openrouter/tencent/hy4",
       },
       // Zen lists Mistral Large 4 at half its list price for launch, level with
       // the routers.
@@ -1123,11 +1137,11 @@ export const bundledProviders = {
   // base URL (`https://opencode.ai/zen/go/v1`) but authenticated with the SAME
   // `OPENCODE_API_KEY`. it carries the open-weight coding models plus a couple
   // of frontier ones, four of which are served ONLY here — Zen's `/v1/models`
-  // does not list qwen3.7-plus, mimo-v2.6-pro, longcat-2.5 or hy3/hy4. (it listed
+  // does not list qwen3.7-plus, mimo-v2.6-pro, longcat-2.5 or hy3. (it listed
   // no glm-5.3* either until 2026-09, which is why `opencode/glm` trailed on
-  // 5.2, and no qwen3.8-* until late 2026-09.) so for a Go subscriber this
-  // provider is not a duplicate route to Zen, it is the only route to a large
-  // part of what they pay for.
+  // 5.2, no qwen3.8-* until late 2026-09, and no hy4 until 2026-12-20.) so for
+  // a Go subscriber this provider is not a duplicate route to Zen, it is the
+  // only route to a large part of what they pay for.
   // like `opencode` and `openrouter` this is a ROUTER, not a vendor: slugs and
   // display names mirror the upstream brand tier, and the picker groups them
   // under the upstream vendor.
