@@ -66,7 +66,8 @@ interface ModelLimit {
 
 /** azure needs no `npm` — opencode's native provider supplies it. */
 interface AzureProviderEntry {
-  options: { useCompletionUrls: boolean };
+  /** `baseURL` is keyless auth's gateway, unset (and dropped by JSON) otherwise. */
+  options: { useCompletionUrls: boolean; baseURL: string | undefined };
   models: Record<string, { name: string; limit: ModelLimit }>;
 }
 
@@ -211,6 +212,7 @@ export function azureProvider(model: string | undefined): Record<string, AzurePr
       // loader's `resourceName` either way.
       options: {
         useCompletionUrls: process.env[AZURE_USE_CHAT_COMPLETIONS_ENV]?.trim() === "true",
+        baseURL: process.env.AZURE_BASE_URL,
       },
       models: {
         [deployment]: {

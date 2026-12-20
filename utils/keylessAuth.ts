@@ -1,6 +1,7 @@
 /**
- * Keyless auth: a run trades its GitHub OIDC token for a short-lived Anthropic
- * or OpenAI token (workload identity federation) instead of reading a stored key.
+ * Keyless auth: a run trades its GitHub OIDC token for a short-lived Anthropic,
+ * OpenAI or Microsoft Entra token (workload identity federation) instead of
+ * reading a stored key.
  *
  * Neither token outlives a run (Anthropic's lasts twice the JWT's remaining life,
  * about 10 minutes; OpenAI's never outlives the JWT), and codex and opencode read
@@ -26,6 +27,8 @@ type KeylessConfig = {
   audience: string;
   upstream: string;
   tokenUrl: string;
+  /** Entra's token endpoint takes only a form body. */
+  tokenEncoding: "json" | "form";
   exchangeBody: (jwt: string) => Record<string, string>;
   keyEnv: string;
   baseUrlEnv: string;
@@ -53,6 +56,7 @@ function anthropicConfig(): KeylessConfig {
     audience: KEYLESS_AUTH_ENV.anthropic.audience,
     upstream: "https://api.anthropic.com",
     tokenUrl: "https://api.anthropic.com/v1/oauth/token",
+    tokenEncoding: "json",
     exchangeBody: (jwt) => ({
       grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
       assertion: jwt,
@@ -78,6 +82,7 @@ function openAIConfig(): KeylessConfig {
     audience: read("OPENAI_WIF_AUDIENCE") ?? KEYLESS_AUTH_ENV.openai.audience,
     upstream: "https://api.openai.com",
     tokenUrl: "https://auth.openai.com/oauth/token",
+    tokenEncoding: "json",
     exchangeBody: (jwt) => ({
       grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
       subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
@@ -92,9 +97,37 @@ function openAIConfig(): KeylessConfig {
   };
 }
 
+function azureConfig(): KeylessConfig {
+  const clientId = read("AZURE_ENTRA_CLIENT_ID") ?? "";
+  const tenant = encodeURIComponent(read("AZURE_ENTRA_TENANT_ID") ?? "");
+  return {
+    provider: "azure",
+    name: "Azure OpenAI",
+    audience: KEYLESS_AUTH_ENV.azure.audience,
+    // lowercase, as `forward()`'s parsed origin is: DNS ignores case, the comparison doesn't
+    upstream: `https://${read("AZURE_RESOURCE_NAME")?.toLowerCase() ?? ""}.openai.azure.com`,
+    tokenUrl: `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`,
+    tokenEncoding: "form",
+    exchangeBody: (jwt) => ({
+      grant_type: "client_credentials",
+      client_id: clientId,
+      scope: "https://cognitiveservices.azure.com/.default",
+      client_assertion_type: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+      client_assertion: jwt,
+    }),
+    keyEnv: "AZURE_API_KEY",
+    // Pullfrog's own: `azureProvider()` hands it to opencode's native provider as `baseURL`
+    baseUrlEnv: "AZURE_BASE_URL",
+    // off `*.openai.azure.com`, both opencodes append only the request path to the base URL
+    baseUrlPath: "/openai/v1",
+    displacedEnv: [],
+  };
+}
+
 const CONFIGS: Record<string, () => KeylessConfig> = {
   anthropic: anthropicConfig,
   openai: openAIConfig,
+  azure: azureConfig,
 };
 
 /** a provider counts as keyless once any of its IDs is set, so a partial set is reported, not ignored. */
@@ -148,10 +181,15 @@ function createTokenSource(input: { config: KeylessConfig; oidc: OidcCredentials
     // a fresh JWT on every attempt: Anthropic refuses a reused `jti`
     run: async () => {
       const jwt = await fetchIdTokenFromStash(input.oidc, config.audience);
+      const fields = config.exchangeBody(jwt);
+      const form = config.tokenEncoding === "form";
       const response = await fetch(config.tokenUrl, {
         method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify(config.exchangeBody(jwt)),
+        headers: {
+          "content-type": form ? "application/x-www-form-urlencoded" : "application/json",
+          accept: "application/json",
+        },
+        body: form ? new URLSearchParams(fields).toString() : JSON.stringify(fields),
         signal: AbortSignal.timeout(30_000),
       }).catch((error: unknown) => {
         throw new KeylessExchangeError(messageOf(error), undefined);
@@ -213,6 +251,8 @@ const DROPPED_REQUEST_HEADERS = new Set([
   // fetch would decompress transparently, so ask upstream for identity bytes
   "accept-encoding",
   "x-api-key",
+  // Azure's key header
+  "api-key",
   "authorization",
 ]);
 
@@ -225,7 +265,7 @@ const DROPPED_RESPONSE_HEADERS = new Set([
 ]);
 
 function presentedKey(req: IncomingMessage) {
-  const apiKey = req.headers["x-api-key"];
+  const apiKey = req.headers["x-api-key"] ?? req.headers["api-key"];
   if (typeof apiKey === "string") return apiKey;
   const auth = req.headers.authorization;
   return auth?.toLowerCase().startsWith("bearer ") ? auth.slice(7) : undefined;

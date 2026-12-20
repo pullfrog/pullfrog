@@ -441,11 +441,13 @@ export function azureSetupMissing(): string[] {
   return missing;
 }
 
-function validateAzureSetup(params: { owner: string; name: string }): void {
+function validateAzureSetup(params: { owner: string; name: string; model: string }): void {
   const missing = azureSetupMissing();
-  if (missing.length > 0) {
-    throw new Error(buildAzureSetupError({ owner: params.owner, name: params.name, missing }));
-  }
+  if (missing.length === 0) return;
+  // a refused keyless exchange left no key in its place: say why, not that the key is missing
+  const keyless = missing.includes(AZURE_API_KEY_ENV) ? keylessRejection(params.model) : undefined;
+  if (keyless) throw new Error(buildKeylessRejectedError({ ...keyless, owner: params.owner }));
+  throw new Error(buildAzureSetupError({ owner: params.owner, name: params.name, missing }));
 }
 
 export function bedrockSetupMissing(): string[] {
@@ -568,7 +570,7 @@ export function validateAgentApiKey(params: {
     // however correct the credentials are — so the prefix check has to precede
     // it, same as openai-compatible above.
     if (params.model.startsWith(`${AZURE_PROVIDER}/`)) {
-      validateAzureSetup({ owner: params.owner, name: params.name });
+      validateAzureSetup({ owner: params.owner, name: params.name, model: params.model });
       return;
     }
 

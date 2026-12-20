@@ -2871,6 +2871,13 @@ export const KEYLESS_AUTH_ENV: Record<
     optional: ["OPENAI_WIF_AUDIENCE"],
     audience: "https://api.openai.com/v1",
   },
+  // namespaced: `azure/login` and `DefaultAzureCredential` read `AZURE_CLIENT_ID`, and a
+  // workflow setting it for another step must not switch Pullfrog's runs to keyless
+  azure: {
+    required: ["AZURE_ENTRA_TENANT_ID", "AZURE_ENTRA_CLIENT_ID"],
+    optional: [],
+    audience: "api://AzureADTokenExchange",
+  },
 };
 
 /**
