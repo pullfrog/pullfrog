@@ -294,6 +294,17 @@ export function isProviderNoRoutableEndpoints(text: string): boolean {
   return findProviderErrorMatch(text)?.label === PROVIDER_NO_ENDPOINTS_LABEL;
 }
 
+/**
+ * an endpoint refusing the `reasoning_effort` it was sent: Mistral Flash's "reasoning_effort medium
+ * is not supported for this model", another's "reasoning_effort 'medium' and 'low' are not
+ * supported", OpenAI's "'reasoning_effort' does not support 'medium' with this model" (#1916).
+ */
+export function isEffortRefusal(text: string): boolean {
+  return /reasoning[_ ]?effort\b[^\n]{0,80}?\b(?:not supported|does not support|unsupported)\b/i.test(
+    text
+  );
+}
+
 /** the model a ChatGPT account's plan doesn't include, when OpenAI refused the run over it (#1763). */
 export function chatgptPlanRefusal(text: string): string | undefined {
   return /The '([^']+)' model is not supported when using Codex with a ChatGPT account/.exec(

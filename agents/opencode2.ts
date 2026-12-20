@@ -162,10 +162,11 @@ async function open(launch: OpencodeLaunch): Promise<OpencodeSession> {
   await requireGate(client, location);
   await awaitPullfrogMcp(client, location);
 
+  const model = await sessionModel(launch, client);
   const session = await client.session.create({
     title: "Pullfrog",
     location,
-    model: await sessionModel(launch, client),
+    model,
     permissions: [
       ...sessionPermissions(launch.sandbox),
       { action: "execute", resource: "*", effect: "deny" },
@@ -210,6 +211,14 @@ async function open(launch: OpencodeLaunch): Promise<OpencodeSession> {
         delivery: "steer",
         resume: false,
       });
+    },
+    dropDeclaredEffort: async () => {
+      if (!launch.effort.declarable || !model?.variant) return false;
+      await client.session.switchModel({
+        sessionID: session.id,
+        model: { providerID: model.providerID, id: model.id },
+      });
+      return true;
     },
     close: async () => {
       clearInterval(mirror);

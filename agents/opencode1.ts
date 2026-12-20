@@ -167,6 +167,11 @@ async function open(launch: OpencodeLaunch) {
     },
     // V1 has no way to reach a running turn; its gate still refuses a late dispatch.
     note: async () => {},
+    dropDeclaredEffort: async () => {
+      if (!launch.effort.declarable || !ctx.variant) return false;
+      ctx.variant = undefined;
+      return true;
+    },
     close: async () => {
       eventsController.abort();
       await eventLoopPromise;

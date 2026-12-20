@@ -85,6 +85,8 @@ export interface OpencodeSession {
   interrupt: (sessionID: string) => Promise<void>;
   /** tell the orchestrator something at its next step, without starting a turn. */
   note: (text: string) => Promise<void>;
+  /** stop sending an effort opencode declared for a model we don't catalog. false when none was sent. */
+  dropDeclaredEffort: () => Promise<boolean>;
   /** stop the event stream. the caller closes the server. */
   close: () => Promise<void>;
 }

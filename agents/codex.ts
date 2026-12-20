@@ -918,7 +918,11 @@ async function runCodex(params: RunParams): Promise<CodexRunResult> {
   }
 
   function onEvent(event: ThreadEvent): void {
-    if (event.type !== "error") lastProgressAt = performance.now();
+    // a retry codex recovered from explains nothing that fails later
+    if (event.type !== "error") {
+      lastProgressAt = performance.now();
+      streamError = null;
+    }
     switch (event.type) {
       case "thread.started":
         threadId = event.thread_id;
@@ -941,7 +945,7 @@ async function runCodex(params: RunParams): Promise<CodexRunResult> {
         log.info(`» codex error: ${event.message}`);
         if (performance.now() - lastProgressAt > AGENT_ACTIVITY_TIMEOUT_MS) {
           const minutes = Math.round((performance.now() - lastProgressAt) / 60_000);
-          reconnects.abort(new Error(`codex made no progress for ${minutes}m: ${event.message}`));
+          reconnects.abort(new Error(`codex made no progress for ${minutes}m`));
         }
         return;
       case "item.started":
@@ -1058,11 +1062,14 @@ async function runCodex(params: RunParams): Promise<CodexRunResult> {
     const message = error instanceof Error ? error.message : String(error);
     const isActivityTimeout =
       error instanceof SpawnTimeoutError && error.code === SPAWN_ACTIVITY_TIMEOUT_CODE;
-    const diagnosis = lastProviderError
-      ? `likely cause: ${lastProviderError}`
-      : eventCount === 0
-        ? "codex produced 0 stdout events - check if the API is reachable"
-        : `${eventCount} events were processed before the hang`;
+    // a reconnect then silence ends on the idle watchdog, so codex's own report is the only cause on record (#1920)
+    const diagnosis = streamError
+      ? `codex's last error: ${streamError}`
+      : lastProviderError
+        ? `likely cause: ${lastProviderError}`
+        : eventCount === 0
+          ? "codex produced 0 stdout events - check if the API is reachable"
+          : `${eventCount} events were processed before the hang`;
     log.info(
       `» codex ${isActivityTimeout ? "hung" : "failed"} after ${(duration / 1000).toFixed(1)}s: ${message}`
     );
