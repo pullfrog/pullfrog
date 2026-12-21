@@ -89,6 +89,11 @@ import { getDevDependencyVersion } from "../utils/version.ts";
 import { runPostRunRetryLoop } from "./postRun.ts";
 import { REVIEWER_AGENT_NAME, REVIEWER_DESCRIPTION, REVIEWER_SYSTEM_PROMPT } from "./reviewer.ts";
 import {
+  SEVERITY_RATER_DESCRIPTION,
+  SEVERITY_RATER_NAME,
+  SEVERITY_RATER_PROMPT,
+} from "./severityRater.ts";
+import {
   type AgentResult,
   type AgentRunContext,
   type AgentToolErrorEvent,
@@ -556,19 +561,27 @@ function mcpShellOutput(item: McpToolCallItem): string | undefined {
  */
 function reviewerRole(params: { ctx: AgentRunContext; codexHome: string }): string[] {
   if (!params.ctx.payload.codexSubagents) return ["[agents]", "enabled = false", ""];
-  const roleFile = join(params.codexHome, `${REVIEWER_AGENT_NAME}.toml`);
-  writeFileSync(roleFile, `developer_instructions = ${JSON.stringify(REVIEWER_SYSTEM_PROMPT)}\n`, {
-    mode: 0o600,
-  });
+  const role = (name: string, description: string, prompt: string) => {
+    const roleFile = join(params.codexHome, `${name}.toml`);
+    writeFileSync(roleFile, `developer_instructions = ${JSON.stringify(prompt)}\n`, {
+      mode: 0o600,
+    });
+    return [
+      `[agents.${name}]`,
+      `description = ${JSON.stringify(description)}`,
+      `config_file = ${JSON.stringify(roleFile)}`,
+      "",
+    ];
+  };
   return [
     "[agents]",
     "enabled = true",
     "max_depth = 1",
     "",
-    `[agents.${REVIEWER_AGENT_NAME}]`,
-    `description = ${JSON.stringify(REVIEWER_DESCRIPTION)}`,
-    `config_file = ${JSON.stringify(roleFile)}`,
-    "",
+    ...role(REVIEWER_AGENT_NAME, REVIEWER_DESCRIPTION, REVIEWER_SYSTEM_PROMPT),
+    ...(params.ctx.payload.severityCheck
+      ? role(SEVERITY_RATER_NAME, SEVERITY_RATER_DESCRIPTION, SEVERITY_RATER_PROMPT)
+      : []),
   ];
 }
 

@@ -167,7 +167,7 @@ function buildSecurityConfig(ctx: AgentRunContext, model: string | undefined): O
       },
     },
     agent: (() => {
-      const cfg = buildReviewerAgentConfig(model);
+      const cfg = buildReviewerAgentConfig(model, ctx.payload.severityCheck);
       const reviewerModel = (cfg[REVIEWER_AGENT_NAME] as { model?: string })?.model ?? "(inherit)";
       log.info(`» subagent models: reviewfrog=${reviewerModel}`);
       return cfg;

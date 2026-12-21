@@ -28,6 +28,11 @@ import { getAuthorizedModels, getByokModels } from "../utils/openCodeModels.ts";
 import { getDevDependencyVersion } from "../utils/version.ts";
 import { opencodeGeneration } from "./opencodeGeneration.ts";
 import { REVIEWER_AGENT_NAME, REVIEWER_DESCRIPTION, REVIEWER_SYSTEM_PROMPT } from "./reviewer.ts";
+import {
+  SEVERITY_RATER_DESCRIPTION,
+  SEVERITY_RATER_NAME,
+  SEVERITY_RATER_PROMPT,
+} from "./severityRater.ts";
 import { deriveSubagentModels } from "./subagentModels.ts";
 
 // ── config ─────────────────────────────────────────────────────────────────────
@@ -323,11 +328,19 @@ export function minimaxEffortVariants(
  * `action/models.ts` via each alias's `subagentModel` field. Currently wired:
  * Anthropic opus → sonnet, OpenAI gpt-sol-pro → gpt-sol and gpt-sol → gpt-terra, Google
  * gemini-pro → gemini-flash. Other providers inherit (no override).
+ *
+ * `severityfrog` joins it on runs the `severity-check` rollout drew, on the orchestrator's model.
  */
 export function buildReviewerAgentConfig(
-  orchestratorModel: string | undefined
+  orchestratorModel: string | undefined,
+  severityCheck: boolean
 ): Record<string, unknown> {
   const overrides = deriveSubagentModels(orchestratorModel);
+  const rater = {
+    description: SEVERITY_RATER_DESCRIPTION,
+    mode: "subagent",
+    prompt: SEVERITY_RATER_PROMPT,
+  };
   return {
     [REVIEWER_AGENT_NAME]: {
       description: REVIEWER_DESCRIPTION,
@@ -335,6 +348,7 @@ export function buildReviewerAgentConfig(
       prompt: REVIEWER_SYSTEM_PROMPT,
       ...(overrides.reviewer !== undefined ? { model: overrides.reviewer } : {}),
     },
+    ...(severityCheck ? { [SEVERITY_RATER_NAME]: rater } : {}),
   };
 }
 

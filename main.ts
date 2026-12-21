@@ -780,6 +780,7 @@ export async function main(): Promise<MainResult> {
         signedCommits: runContext.repoSettings.signedCommits,
         botLogin: runContext.repoSettings.botLogin,
         codexSubagents: payload.codexSubagents,
+        severityCheck: payload.severityCheck,
       }),
       ...runContext.repoSettings.modes,
     ];

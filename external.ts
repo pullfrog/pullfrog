@@ -464,7 +464,8 @@ export type Rollout =
   | "codenav"
   | "no-learnings"
   | "no-codex"
-  | "codex-subagents";
+  | "codex-subagents"
+  | "severity-check";
 
 // writeable payload type for building payloads
 export interface WriteablePayload {

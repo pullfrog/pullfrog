@@ -1,5 +1,6 @@
 // changes to mode definitions should be reflected in docs/content/docs/instructions.mdx
 import { REVIEWER_AGENT_NAME } from "./agents/reviewer.ts";
+import { SEVERITY_RATER_NAME, SEVERITY_RUBRIC } from "./agents/severityRater.ts";
 import { type AgentId, formatMcpToolRef, pullfrogMcpName } from "./external.ts";
 
 export interface Mode {
@@ -25,11 +26,7 @@ The body has at most three parts, in this order:
 2. **Cross-cutting issue sections** (zero or more) — one \`### {P0|P1} {what's wrong, not what to do}\` heading per concern.
 3. **Non-blocking** (only with P2 findings) — a \`### Non-blocking\` heading over one bullet per P2, most likely to matter first: \`- **{what's wrong}.** {its trigger and effect, with a permalink}\`.
 
-**Severity.** Rate every finding by how it is reached, not by how bad it would be:
-
-- **P0**: normal use loses data, exposes it to the wrong user, moves money wrongly, or breaks the product for everyone.
-- **P1**: a bug the change's main path hits: its default setup, the case it was written for (its typical input, not every input it accepts), or an everyday user or operator action.
-- **P2**: everything else worth fixing, however bad the outcome: any failure that needs a particular trigger (a less common input, type or code shape, a second instance or a large count, a boundary value, a timezone or DST change, an unusual order of actions, concurrent writes or load, a non-default setting, a provider outage, a malformed request, a deploy mid-request), and stale state the next refresh or retry corrects. The exception is a security hole that anyone the code admits can trigger on purpose (a missing authorization check, an injection, a URL or path the caller controls): rate it by what it grants. Dev, CI and tooling code is at most P1.
+${SEVERITY_RUBRIC}
 
 **Placement follows severity, not fix size.** A P0 or P1 that anchors to a changed line goes inline (the \`comments\` parameter), opening with its tag (\`**P1** …\`), however small the fix. A \`### \` section is for a P0 or P1 with **no line to anchor to** — *absence* (something the diff should have done but didn't), *sequencing* (rollout / deletion / migration order), *design decisions only the human can make*, or *scope questions the diff raises but doesn't address*. An objection to the approach or the PR's premise is always a \`### \` section, and comes first. A P2 never goes inline; the Non-blocking list holds every one. With no findings, the body is just the preamble + metadata.
 
@@ -88,6 +85,7 @@ export function computeModes(params: {
   signedCommits?: boolean;
   botLogin?: string;
   codexSubagents?: boolean;
+  severityCheck?: boolean;
 }): Mode[] {
   const agentId = params.agentId;
   const signedCommits = params.signedCommits ?? false;
@@ -106,12 +104,19 @@ export function computeModes(params: {
   const finalizeStep = signedCommits
     ? `confirm a clean working tree (\`git status\`) — your \`${t("commit_changes")}\` calls already landed the work on the remote`
     : `confirm a clean working tree, then push via \`${t("push_branch")}\``;
-  // codex runs with subagents off unless the `codex-subagents` rollout drew it (action/agents/codex.ts)
-  const subagents = agentId !== "codex" || (params.codexSubagents ?? false);
+  // codex runs with subagents off unless the `codex-subagents` rollout drew it (action/agents/codex.ts),
+  // and copilot strips its `task` tool (action/agents/copilot.ts)
+  const subagents = agentId === "codex" ? (params.codexSubagents ?? false) : agentId !== "copilot";
   // codex spawns by `spawn_agent`, whose default `fork_turns: "all"` hands the child this whole context
-  const spawn =
+  const spawnAs = (name: string) =>
     agentId === "codex"
-      ? ` (\`spawn_agent\` with \`agent_type: "${REVIEWER_AGENT_NAME}"\` and \`fork_turns: "none"\`)`
+      ? ` (\`spawn_agent\` with \`agent_type: "${name}"\` and \`fork_turns: "none"\`)`
+      : "";
+  const spawn = spawnAs(REVIEWER_AGENT_NAME);
+  // the `severity-check` rollout: a cold second rating of the blocking findings (agents/severityRater.ts)
+  const severityCheck =
+    subagents && params.severityCheck
+      ? `\n\n   **severity check**, required when any finding is P0 or P1: dispatch one \`${SEVERITY_RATER_NAME}\` subagent${spawnAs(SEVERITY_RATER_NAME)} with the PR title and each P0 and P1 finding's text, numbered, saying what triggers it and what it breaks, and nothing else: no diff, code or rating of yours. leave out any whose severity the user's or the repo's instructions set. its severity replaces yours, even where your own trace disagrees; a finding it rates P2 goes in the Non-blocking list. keep yours only if it fails.\n\n  `
       : "";
   const dispatchCall = agentId === "codex" ? "`spawn_agent` call" : "Task tool_use block";
   const labelField = agentId === "codex" ? "`task_name`" : "Task `description`";
@@ -283,7 +288,7 @@ ${reviewSpecialistSteps}
 
 7. **aggregate & draft**: ${mergeSpecialists}trace each finding yourself before accepting it. drop praise, style preferences, remarks on the PR description, speculative/unverified claims, findings about pre-existing code unrelated to the PR (heuristic: if the finding's root cause lives in lines this PR added or modified, it's in scope; otherwise drop unless the PR plausibly introduced or amplified the regression, or it leaves the problem the PR addresses partly unsolved), and anything not actionable. also drop **bloat-shaped findings** — proposed fixes that would add defensive checks for cases that can't happen, abstractions used once, comments restating obvious code, tests asserting tautologies, or "just-in-case" guards. neither filter drops a line that breaks a rule written in the repo's \`AGENTS.md\` / \`CLAUDE.md\`: flag it. ${subagentBias}the bar for an actionable inline comment is sound + correct + elegant. recommending a change that improves only one of the three (or worse, degrades elegance to nominally improve correctness) makes the codebase worse, not better.
 
-   rate each surviving finding (Severity, in the format below). for each P0 and P1, draft an inline comment with NEW line numbers from the diff — attach a \`<details>Technical details</details>\` block to any inline comment whose fix is non-trivial or has cross-file implications (see Inline technical details in the format below). every comment must be actionable, 2-3 sentences max in the visible part, one per root cause — name its other sites in that comment rather than repeating it. use GitHub permalink format for code references.
+   rate each surviving finding (Severity, in the format below).${severityCheck} for each P0 and P1, draft an inline comment with NEW line numbers from the diff — attach a \`<details>Technical details</details>\` block to any inline comment whose fix is non-trivial or has cross-file implications (see Inline technical details in the format below). every comment must be actionable, 2-3 sentences max in the visible part, one per root cause — name its other sites in that comment rather than repeating it. use GitHub permalink format for code references.
 
 8. **submit**: ALWAYS submit exactly one review via \`${t("create_pull_request_review")}\`. Do NOT call \`report_progress\` — the review is the final record and the progress comment will be cleaned up automatically.
 
@@ -342,7 +347,7 @@ ${incrementalSpecialistSteps}
 
 8. **aggregate, draft, self-critique**: ${mergeIncrementalSpecialists}trace each finding yourself. drop praise, style preferences, remarks on the PR description, speculative/unverified claims, findings about pre-existing code unrelated to the new commits, anything not actionable, a P2 that is a rarer case of a concern a Pullfrog review on this PR already raised, and anything that re-states prior review feedback (heuristic: if the finding's root cause lives in lines the *new commits* added or modified, it's in scope; otherwise drop unless the new commits amplified it, or it leaves the problem the PR addresses partly unsolved). also drop **bloat-shaped findings** — proposed fixes that would add defensive checks for cases that can't happen, abstractions used once, comments restating obvious code, tests asserting tautologies, or "just-in-case" guards. neither filter drops a line that breaks a rule written in the repo's \`AGENTS.md\` / \`CLAUDE.md\`: flag it. ${subagentBias}the bar for an actionable inline comment is sound + correct + elegant. recommending a change that improves only one of the three (or degrades elegance to nominally improve correctness) makes the codebase worse, not better. To compute "lines the new commits added or modified": if \`incrementalDiffPath\` from step 2 is present, use it directly. Otherwise, take the prior Pullfrog review's \`commit_id\` (returned alongside each entry from \`${t("list_pull_request_reviews")}\` in step 4) and run \`git diff <prior-review-sha>..HEAD\` to isolate the lines added since that review.
 
-   rate each surviving finding (Severity, in the format below). for each P0 and P1, draft an inline comment with NEW line numbers from the full PR diff — attach a \`<details>Technical details</details>\` block to any inline comment whose fix is non-trivial or has cross-file implications (see Inline technical details in the format below). every comment must be actionable, 2-3 sentences max in the visible part, one per root cause — name its other sites in that comment rather than repeating it.
+   rate each surviving finding (Severity, in the format below).${severityCheck} for each P0 and P1, draft an inline comment with NEW line numbers from the full PR diff — attach a \`<details>Technical details</details>\` block to any inline comment whose fix is non-trivial or has cross-file implications (see Inline technical details in the format below). every comment must be actionable, 2-3 sentences max in the visible part, one per root cause — name its other sites in that comment rather than repeating it.
 
 9. **build the review body**: use the same default format as Review mode (preamble, optional cross-cutting \`### \` sections, and the Non-blocking list) — scoped to the **incremental delta**, not the full PR. The "Reviewed changes" bullets describe what changed since the prior pullfrog review (each bullet starts with a past-tense verb, e.g. \`- Extracted shared CLI runtime into a single module\`). Do NOT include a separate "Prior review feedback" checklist — that's tracked in the rolling PR summary snapshot for the next agent run, and surfacing it in the user-facing body is noise (changes that addressed prior feedback are already covered by the Reviewed-changes bullets). In some cases you may receive a complete diff for the whole PR instead of an incremental one; when this happens, determine what changed since Pullfrog's most recent review yourself before drafting bullets.
 

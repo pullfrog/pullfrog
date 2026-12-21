@@ -439,6 +439,10 @@ export function resolvePayload(
     codexSubagents: process.env.PULLFROG_CODEX_SUBAGENTS
       ? process.env.PULLFROG_CODEX_SUBAGENTS === "1"
       : (jsonPayload?.rollouts ?? []).includes("codex-subagents" satisfies Rollout),
+    // the `severity-check` rollout, which `PULLFROG_SEVERITY_CHECK=1|0` forces either way for e2e runs
+    severityCheck: process.env.PULLFROG_SEVERITY_CHECK
+      ? process.env.PULLFROG_SEVERITY_CHECK === "1"
+      : (jsonPayload?.rollouts ?? []).includes("severity-check" satisfies Rollout),
 
     // permissions: inputs > repoSettings > fallbacks
     push,

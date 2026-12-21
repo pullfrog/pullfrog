@@ -78,6 +78,11 @@ import { finalizeAgentResult } from "./postRun.ts";
 import { REVIEWER_AGENT_NAME, REVIEWER_DESCRIPTION, REVIEWER_SYSTEM_PROMPT } from "./reviewer.ts";
 import { formatWithLabel, ORCHESTRATOR_LABEL, SessionLabeler } from "./sessionLabeler.ts";
 import {
+  SEVERITY_RATER_DESCRIPTION,
+  SEVERITY_RATER_NAME,
+  SEVERITY_RATER_PROMPT,
+} from "./severityRater.ts";
+import {
   type AgentResult,
   type AgentRunContext,
   type AgentToolErrorEvent,
@@ -216,7 +221,8 @@ function writePretoolGateAssets(ctx: AgentRunContext): string {
 }
 
 /**
- * Build the `--agents` JSON definition for the `reviewfrog` subagent.
+ * Build the `--agents` JSON definition for the `reviewfrog` subagent, and for
+ * `severityfrog` on runs the `severity-check` rollout drew.
  *
  * The Claude Code path always runs against an Anthropic model (see
  * resolveAgent), so we hardcode the cheaper-sibling downshift: lenses run
@@ -230,13 +236,19 @@ function writePretoolGateAssets(ctx: AgentRunContext): string {
  * prompt baked into the agent — see action/agents/reviewer.ts for why we
  * no longer wire per-agent `disallowedTools` here.
  */
-function buildAgentsJson(): string {
+function buildAgentsJson(severityCheck: boolean): string {
+  const rater = {
+    description: SEVERITY_RATER_DESCRIPTION,
+    prompt: SEVERITY_RATER_PROMPT,
+    model: "inherit",
+  };
   const agents = {
     [REVIEWER_AGENT_NAME]: {
       description: REVIEWER_DESCRIPTION,
       prompt: REVIEWER_SYSTEM_PROMPT,
       model: "claude-sonnet-5-5",
     },
+    ...(severityCheck ? { [SEVERITY_RATER_NAME]: rater } : {}),
   };
   return JSON.stringify(agents);
 }
@@ -1357,7 +1369,7 @@ export const claude = agent({
       "--disallowedTools",
       CLAUDE_DISALLOWED_TOOLS,
       "--agents",
-      buildAgentsJson(),
+      buildAgentsJson(ctx.payload.severityCheck),
     ];
 
     // an out-of-range level is a hard arg-parse failure before any API call, so

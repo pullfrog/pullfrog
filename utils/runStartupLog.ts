@@ -100,6 +100,7 @@ export function logRunStartup(ctx: {
   );
   log.info(`» push:    ${ctx.payload.push}`);
   log.info(`» shell:   ${ctx.payload.shell}`);
+  if (ctx.payload.severityCheck) log.info("» severity check: on (rollout severity-check)");
   log.info(
     `» timeout: ${resolveTimeoutForLog(ctx.payload.timeout)}${resolveJobLimitForLog(ctx.jobLimit)}`
   );
