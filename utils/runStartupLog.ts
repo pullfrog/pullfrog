@@ -5,7 +5,7 @@
  */
 
 import { log } from "./cli.ts";
-import type { ResolvedPayload } from "./payload.ts";
+import { type ResolvedPayload, resolveModelSource } from "./payload.ts";
 import { resolveRunEffort } from "./runEffort.ts";
 import { TIMEOUT_DISABLED } from "./time.ts";
 import type { JobLimit } from "./workflow.ts";
@@ -26,8 +26,10 @@ function resolveModelForLog(ctx: {
   payload: ResolvedPayload;
   resolvedModel: string | undefined;
 }): string {
-  const envModel = process.env.PULLFROG_MODEL?.trim();
-  if (envModel) return `${envModel} (override via PULLFROG_MODEL)`;
+  const source = resolveModelSource(ctx.payload);
+  if (source === "env")
+    return `${process.env.PULLFROG_MODEL?.trim()} (override via PULLFROG_MODEL)`;
+  if (source === "input") return `${ctx.resolvedModel ?? ctx.payload.model} (workflow model input)`;
   if (ctx.payload.proxyModel) return `${ctx.payload.proxyModel} (proxy)`;
   if (ctx.resolvedModel && ctx.payload.model && ctx.payload.model !== ctx.resolvedModel) {
     return `${ctx.resolvedModel} (resolved from ${ctx.payload.model})`;
@@ -58,6 +60,7 @@ function resolveEffortForLog(ctx: {
   }
   if (!effort.alias) return "not applied — model not recognized";
   if (!effort.rung) return "n/a (model has no effort control)";
+  if (ctx.payload.effortFromInput) return `${effort.rung} (workflow effort input)`;
   return effort.configured ? effort.rung : `${effort.rung} (default)`;
 }
 

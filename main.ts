@@ -94,6 +94,7 @@ import { getPathSandbox, unsandboxedRunnerSummary } from "./utils/pathSandbox.ts
 import {
   isOutsideAuthor,
   isOutsideThread,
+  resolveModelSource,
   resolveOutputSchema,
   resolvePayload,
   resolvePromptInput,
@@ -586,6 +587,7 @@ export async function main(): Promise<MainResult> {
     // for the rung by name rather than taking position 0.
     if (runContext.oss && payload.proxyModel) {
       payload.effort = ossEffortFloor({ payload });
+      payload.effortFromInput = false;
     }
 
     if (payload.proxyModel) resolvedModel = undefined;
@@ -1286,6 +1288,8 @@ export async function main(): Promise<MainResult> {
       if (toolState.model) patch.model = toolState.model;
       if (toolState.agent) patch.agent = toolState.agent;
       if (toolState.credential) patch.credential = toolState.credential;
+      patch.modelSource = resolveModelSource(payload);
+      if (payload.effortFromInput) patch.effortSource = "input";
       logCodenavCalls(toolContext.tmpdir);
       patch.succeeded = succeeded;
       await patchWorkflowRunFields(toolContext, patch);

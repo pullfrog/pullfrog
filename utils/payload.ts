@@ -402,6 +402,10 @@ export function resolvePayload(
     // explicit only when the model came from a per-run override flag (carried on
     // the JSON payload). a GHA `model` input or the repo default is not explicit.
     modelExplicit: jsonPayload?.modelExplicit ?? false,
+    // the workflow's own inputs outrank the org default and a routed effort, which is all
+    // the console shows, so the run reports when one decided (pullfrog/pullfrog#153)
+    modelFromInput: jsonPayload?.model === undefined && inputs.model !== undefined,
+    effortFromInput: jsonPayload?.effort === undefined && inputs.effort !== undefined,
     routing: jsonPayload?.routing,
     effort,
     debug: debug || undefined,
@@ -474,6 +478,13 @@ export function resolvePayload(
 }
 
 export type ResolvedPayload = ReturnType<typeof resolvePayload>;
+
+/** the workflow setting that decided the run's model over the console's, if one did. a proxy run's model is Pullfrog's. */
+export function resolveModelSource(payload: ResolvedPayload): "env" | "input" | undefined {
+  if (payload.proxyModel) return undefined;
+  if (process.env.PULLFROG_MODEL?.trim()) return "env";
+  return payload.modelFromInput ? "input" : undefined;
+}
 
 /**
  * Parse and validate the optional `output_schema` action input. Returns the

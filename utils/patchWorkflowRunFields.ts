@@ -20,6 +20,9 @@ import { START_KEY } from "./runContext.ts";
  *    don't parse the audit-only `payload`.
  *  - `limitResetAt` — when the provider says the usage window this run failed
  *    on lifts, as an ISO string.
+ *  - `modelSource` / `effortSource` — the workflow setting that decided the model
+ *    (`env` for `PULLFROG_MODEL`, `input` for `model:`) or effort (`input`) over
+ *    the console's, which the console warns about; absent when the console's won.
  * Keep in sync with `STRING_FIELDS` and `DATE_FIELDS` in `app/api/workflow-run/[runId]/route.ts`.
  * `succeeded` and the usage fields below are this start's own report: a custom
  * workflow can start the action several times in one run, and the server keeps
@@ -37,6 +40,8 @@ const STRING_KEYS = [
   "agent",
   "credential",
   "limitResetAt",
+  "modelSource",
+  "effortSource",
 ] as const;
 
 /**
