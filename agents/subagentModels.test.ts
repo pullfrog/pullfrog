@@ -13,26 +13,26 @@ describe("deriveSubagentModels", () => {
 
   describe("anthropic family — opus → sonnet", () => {
     it("direct anthropic opus", () => {
-      expect(deriveSubagentModels("anthropic/claude-opus-5-5")).toEqual({
-        reviewer: "anthropic/claude-sonnet-5-5",
+      expect(deriveSubagentModels("anthropic/claude-opus-5-6")).toEqual({
+        reviewer: "anthropic/claude-sonnet-5-6",
       });
     });
     it("opencode-vendored opus stays on opencode prefix", () => {
-      expect(deriveSubagentModels("opencode/claude-opus-5-5")).toEqual({
-        reviewer: "opencode/claude-sonnet-5-5",
+      expect(deriveSubagentModels("opencode/claude-opus-5-6")).toEqual({
+        reviewer: "opencode/claude-sonnet-5-6",
       });
     });
     it("openrouter-anthropic-opus-via-anthropic-direct hits anthropic alias's openRouterResolve", () => {
       // both the anthropic alias and the opencode alias have the same
       // openRouterResolve. first-match-wins by alias declaration order
       // (anthropic declared first in providers).
-      expect(deriveSubagentModels("openrouter/anthropic/claude-opus-5.5")).toEqual({
-        reviewer: "openrouter/anthropic/claude-sonnet-5.5",
+      expect(deriveSubagentModels("openrouter/anthropic/claude-opus-5.6")).toEqual({
+        reviewer: "openrouter/anthropic/claude-sonnet-5.6",
       });
     });
     it("sonnet has no further downshift", () => {
-      expect(deriveSubagentModels("anthropic/claude-sonnet-5-5")).toEqual({ reviewer: undefined });
-      expect(deriveSubagentModels("opencode/claude-sonnet-5-5")).toEqual({ reviewer: undefined });
+      expect(deriveSubagentModels("anthropic/claude-sonnet-5-6")).toEqual({ reviewer: undefined });
+      expect(deriveSubagentModels("opencode/claude-sonnet-5-6")).toEqual({ reviewer: undefined });
     });
     it("haiku has no downshift", () => {
       expect(deriveSubagentModels("anthropic/claude-haiku-5-5")).toEqual({ reviewer: undefined });

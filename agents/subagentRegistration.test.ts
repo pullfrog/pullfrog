@@ -18,7 +18,7 @@ describe("subagent registration source asserts", () => {
   describe("claude.ts buildAgentsJson", () => {
     it("registers reviewfrog with sonnet model", () => {
       expect(claudeSource).toMatch(
-        /\[REVIEWER_AGENT_NAME\]:\s*\{[^}]*model:\s*"claude-sonnet-5-5"/s
+        /\[REVIEWER_AGENT_NAME\]:\s*\{[^}]*model:\s*stripProviderPrefix\(bundledProviders\.anthropic\.models\["claude-sonnet"\]\.resolve\)/s
       );
     });
     it("imports the reviewer name constant", () => {

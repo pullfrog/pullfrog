@@ -74,7 +74,7 @@ describe("getModelEnvVars", () => {
 describe("resolveModelSlug", () => {
   it("resolves known alias to concrete specifier", () => {
     const resolved = resolveModelSlug("anthropic/claude-opus");
-    expect(resolved).toBe("anthropic/claude-opus-5-5");
+    expect(resolved).toBe("anthropic/claude-opus-5-6");
   });
 
   it("resolves openai alias", () => {
@@ -145,7 +145,7 @@ describe("resolveDisplayAlias", () => {
 describe("resolveOpenRouterModel", () => {
   it("returns the openrouter specifier for a non-deprecated alias", () => {
     expect(resolveOpenRouterModel("anthropic/claude-opus")).toBe(
-      "openrouter/anthropic/claude-opus-5.5"
+      "openrouter/anthropic/claude-opus-5.6"
     );
   });
 

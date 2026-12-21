@@ -159,17 +159,17 @@ export const bundledProviders = {
       },
       "claude-opus": {
         displayName: "Claude Opus",
-        resolve: "anthropic/claude-opus-5-5",
+        resolve: "anthropic/claude-opus-5-6",
         effort: ["low", "medium", "high", "xhigh", "max"],
-        openRouterResolve: "openrouter/anthropic/claude-opus-5.5",
+        openRouterResolve: "openrouter/anthropic/claude-opus-5.6",
         preferred: true,
         subagentModel: "claude-sonnet",
       },
       "claude-sonnet": {
         displayName: "Claude Sonnet",
-        resolve: "anthropic/claude-sonnet-5-5",
+        resolve: "anthropic/claude-sonnet-5-6",
         effort: ["low", "medium", "high", "xhigh", "max"],
-        openRouterResolve: "openrouter/anthropic/claude-sonnet-5.5",
+        openRouterResolve: "openrouter/anthropic/claude-sonnet-5.6",
       },
       "claude-haiku": {
         displayName: "Claude Haiku",
@@ -695,9 +695,9 @@ export const bundledProviders = {
       },
       "claude-opus": {
         displayName: "Claude Opus",
-        resolve: "opencode/claude-opus-5-5",
+        resolve: "opencode/claude-opus-5-6",
         effort: ["low", "medium", "high", "xhigh", "max"],
-        openRouterResolve: "openrouter/anthropic/claude-opus-5.5",
+        openRouterResolve: "openrouter/anthropic/claude-opus-5.6",
         subagentModel: "claude-sonnet",
         // fell back to Sonnet from 2026-08-25 to 2026-09-25: Zen listed
         // claude-opus-5 while `opencode run` on it emitted nothing for 240s. A
@@ -707,9 +707,9 @@ export const bundledProviders = {
       },
       "claude-sonnet": {
         displayName: "Claude Sonnet",
-        resolve: "opencode/claude-sonnet-5-5",
+        resolve: "opencode/claude-sonnet-5-6",
         effort: ["low", "medium", "high", "xhigh", "max"],
-        openRouterResolve: "openrouter/anthropic/claude-sonnet-5.5",
+        openRouterResolve: "openrouter/anthropic/claude-sonnet-5.6",
       },
       "claude-haiku": {
         displayName: "Claude Haiku",
@@ -1772,14 +1772,14 @@ export const bundledProviders = {
     models: {
       "claude-opus": {
         displayName: "Claude Opus",
-        resolve: "vercel/anthropic/claude-opus-5.5",
+        resolve: "vercel/anthropic/claude-opus-5.6",
         effort: ["low", "medium", "high", "xhigh", "max"],
         preferred: true,
         subagentModel: "claude-sonnet",
       },
       "claude-sonnet": {
         displayName: "Claude Sonnet",
-        resolve: "vercel/anthropic/claude-sonnet-5.5",
+        resolve: "vercel/anthropic/claude-sonnet-5.6",
         effort: ["low", "medium", "high", "xhigh", "max"],
       },
       "claude-haiku": {

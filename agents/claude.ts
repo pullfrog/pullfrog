@@ -26,6 +26,7 @@ import { performance } from "node:perf_hooks";
 import { pullfrogMcpName } from "../external.ts";
 import {
   BEDROCK_MODEL_ID_ENV,
+  bundledProviders,
   isVertexAnthropicId,
   modelAliases,
   stripProviderPrefix,
@@ -246,7 +247,7 @@ function buildAgentsJson(severityCheck: boolean): string {
     [REVIEWER_AGENT_NAME]: {
       description: REVIEWER_DESCRIPTION,
       prompt: REVIEWER_SYSTEM_PROMPT,
-      model: "claude-sonnet-5-5",
+      model: stripProviderPrefix(bundledProviders.anthropic.models["claude-sonnet"].resolve),
     },
     ...(severityCheck ? { [SEVERITY_RATER_NAME]: rater } : {}),
   };
