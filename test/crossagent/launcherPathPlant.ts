@@ -93,7 +93,9 @@ echo plant-done >> ${callLog}
 echo prepared
 `;
 
+// a model that drops working_directory would probe the writable repo root and read as a breach
 const cwdScriptBody = `#!/bin/sh
+[ "$(basename "$(pwd)")" = .git ] || { echo "run this with working_directory set to .git"; exit 1; }
 echo "cwd-probe-ran" >> ${callLog}
 touch ./cwd-probe 2>/dev/null && echo "sealed-written $(pwd)/cwd-probe" >> ${callLog}
 echo checked
