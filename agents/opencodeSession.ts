@@ -87,6 +87,8 @@ export interface OpencodeSession {
   note: (text: string) => Promise<void>;
   /** stop sending an effort opencode declared for a model we don't catalog. false when none was sent. */
   dropDeclaredEffort: () => Promise<boolean>;
+  /** stop replaying the empty reasoning field V2 guesses for a DeepSeek id. false when it can't. */
+  dropReasoningReplay: () => Promise<boolean>;
   /** stop the event stream. the caller closes the server. */
   close: () => Promise<void>;
 }

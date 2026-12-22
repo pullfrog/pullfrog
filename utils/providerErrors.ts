@@ -26,7 +26,7 @@ const statusKey = `\\b(?:status[_ ]?code|http[_ ]?status|status)["']?\\s*[:=]\\s
  * usage limits. You will regain access on 2026-09-01 at 00:00 UTC.` A ceiling
  * the user set, not a drained wallet — so the remedy is raising the limit or
  * waiting, and capture group 1 is that date. Bounded by quote/newline for the
- * same reason `CLAUDE_SESSION_LIMIT_PATTERN` is: the sentence often arrives
+ * same reason `claudeSessionLimitPattern` is: the sentence often arrives
  * inside a JSON dump, and a greedy tail renders the surrounding keys into the
  * user-facing copy. See #1208.
  */
@@ -152,8 +152,9 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   { regex: /\brate[_ ]limit/i, label: "rate limited" },
   // any other capped window that says it resets, such as an OpenAI-compatible relay's plan (#1842):
   // `Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-13 03:18:49`. after the rate
-  // limits, since a per-minute one can say its limit resets too.
-  { regex: /\byour limit will reset\b/i, label: PROVIDER_USAGE_LIMIT_LABEL },
+  // limits, since a per-minute one can say its limit resets too. the same plan's Chinese wording is
+  // `已达到 5 小时的使用上限。您的限额将在 2026-12-20 16:09:14 重置。` (#1926).
+  { regex: /\byour limit will reset\b|您的限额将在.+?重置/i, label: PROVIDER_USAGE_LIMIT_LABEL },
   { regex: /\bRESOURCE_EXHAUSTED\b/, label: "quota exhausted" },
   // Google gRPC `INTERNAL` status. word-boundary anchors reject
   // `INTERNAL_SERVER_ERROR` (HTTP 500 message that may appear in unrelated
@@ -301,6 +302,17 @@ export function isProviderNoRoutableEndpoints(text: string): boolean {
  */
 export function isEffortRefusal(text: string): boolean {
   return /reasoning[_ ]?effort\b[^\n]{0,80}?\b(?:not supported|does not support|unsupported)\b/i.test(
+    text
+  );
+}
+
+/**
+ * an endpoint refusing the `reasoning_content` field on a replayed assistant message: pydantic's
+ * `extra_forbidden` … "Extra inputs are not permitted", OpenAI's "Unrecognized request argument
+ * supplied", serde's "unknown field" (#1929).
+ */
+export function isReasoningReplayRefusal(text: string): boolean {
+  return /(?:extra_forbidden|not permitted|unrecognized|unknown field|unexpected|not allowed)[^\n]{0,120}?reasoning_content|reasoning_content[^\n]{0,120}?(?:not permitted|unrecognized|unknown|unexpected|not allowed)/i.test(
     text
   );
 }

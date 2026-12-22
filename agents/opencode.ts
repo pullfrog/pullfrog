@@ -75,7 +75,11 @@ import type { OAuthWriteback } from "../utils/codexRefreshDetect.ts";
 import { NPM_BOUNDED_CONFIG } from "../utils/install.ts";
 import { OAUTH_WRITEBACK_STATE } from "../utils/oauthWriteback.ts";
 import { openCodeHomeEnv, syncOpenCodeCredentials } from "../utils/openCodeModels.ts";
-import { findProviderErrorMatch, isEffortRefusal } from "../utils/providerErrors.ts";
+import {
+  findProviderErrorMatch,
+  isEffortRefusal,
+  isReasoningReplayRefusal,
+} from "../utils/providerErrors.ts";
 import { resolveRunEffort } from "../utils/runEffort.ts";
 import { saveSecretState } from "../utils/secretCommands.ts";
 import { addSkill, installBundledSkills } from "../utils/skills.ts";
@@ -253,6 +257,9 @@ const PROXY_KEY_RETRY_DELAYS_MS = [15_000, 30_000];
 /** re-runs a first turn the provider refused before the model said anything. */
 const NO_OUTPUT_RETRY_PROMPT =
   "Your previous attempt failed before the model could respond. Start on the task above now.";
+/** re-runs a first turn whose follow-up request the provider refused after the model acted. */
+const REFUSED_REPLAY_RETRY_PROMPT =
+  "The provider refused your previous request. Continue the task above from where you left off.";
 
 /**
  * Start an event-silence watchdog. The outer process-level activity timer
@@ -844,6 +851,12 @@ async function runTurns(ctx: AgentRunContext, session: OpencodeSession): Promise
     return standDownIfRecovered({ ...salvaged, usage });
   };
 
+  /** re-prompt a failed first turn. a turn refused after the model acted (#1929) spent tokens too. */
+  const retryTurn = async (failed: AgentResult, prompt: string): Promise<AgentResult> => {
+    const next = await runTurn(prompt);
+    return { ...next, usage: mergeAgentUsage(failed.usage, next.usage) };
+  };
+
   try {
     let initial = await runTurn(ctx.instructions.full);
     // a ladder opencode declares for a model we don't catalog is its guess, and the endpoint's may differ (#1916)
@@ -854,7 +867,16 @@ async function runTurns(ctx: AgentRunContext, session: OpencodeSession): Promise
       (await session.dropDeclaredEffort())
     ) {
       log.info("» the endpoint refused the declared effort — retrying at its own default");
-      initial = await runTurn(NO_OUTPUT_RETRY_PROMPT);
+      initial = await retryTurn(initial, NO_OUTPUT_RETRY_PROMPT);
+    }
+    // V2 replays an empty `reasoning_content` for a DeepSeek id, which a strict endpoint refuses (#1929)
+    if (
+      !initial.success &&
+      isReasoningReplayRefusal(initial.error ?? "") &&
+      (await session.dropReasoningReplay())
+    ) {
+      log.info("» the endpoint refused the empty reasoning field — retrying without it");
+      initial = await retryTurn(initial, REFUSED_REPLAY_RETRY_PROMPT);
     }
     for (const delayMs of PROXY_KEY_RETRY_DELAYS_MS) {
       const refused =
@@ -865,7 +887,7 @@ async function runTurns(ctx: AgentRunContext, session: OpencodeSession): Promise
       if (!refused) break;
       log.info(`» the provider refused this run's minted key — retrying in ${delayMs / 1000}s`);
       await sleep(delayMs);
-      initial = await runTurn(NO_OUTPUT_RETRY_PROMPT);
+      initial = await retryTurn(initial, NO_OUTPUT_RETRY_PROMPT);
     }
 
     // post-run gate retry loop — every resume is another prompt against the

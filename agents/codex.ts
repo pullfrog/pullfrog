@@ -545,13 +545,16 @@ function writableRoots(ctx: AgentRunContext, repoDir: string): string {
   return JSON.stringify([repoDir, notesDir(ctx.tmpdir)]);
 }
 
+function mcpResultText(item: McpToolCallItem): string {
+  return (item.result?.content ?? [])
+    .map((block) => (block.type === "text" ? block.text : ""))
+    .join("");
+}
+
 /** what pullfrog's `shell` printed, so a read of a tracked file through it counts (see diffCoverage.ts). */
 function mcpShellOutput(item: McpToolCallItem): string | undefined {
   if (item.server !== pullfrogMcpName || item.tool !== "shell" || !item.result) return undefined;
-  const text = item.result.content
-    .map((block) => (block.type === "text" ? block.text : ""))
-    .join("");
-  return shellCallOutput(text);
+  return shellCallOutput(mcpResultText(item));
 }
 
 /**
@@ -905,9 +908,11 @@ async function runCodex(params: RunParams): Promise<CodexRunResult> {
           input: item.arguments,
           output: mcpShellOutput(item),
         });
-        if (item.error) {
-          log.info(`» tool error: ${item.error.message}`);
-          params.onToolError?.({ toolName: item.tool, error: item.error.message });
+        // a tool that answered `isError: true` fails with no `error`: its message is in `result` (#1927)
+        if (item.status === "failed") {
+          const error = item.error?.message ?? mcpResultText(item);
+          log.info(`» tool error: ${error}`);
+          params.onToolError?.({ toolName: item.tool, error });
         }
         return;
       case "file_change":

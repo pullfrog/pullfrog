@@ -144,6 +144,28 @@ export function openAICompatibleProvider(
 }
 
 /**
+ * V2 replays an empty `reasoning_content` on every earlier assistant message of a model whose id
+ * names DeepSeek, which DeepSeek's own API requires and an endpoint that forbids unknown fields
+ * refuses (#1929). This twin of the run's model turns that guess off for the session to switch to
+ * on such a refusal. It is native V2 config because the V1 shape cannot carry `compatibility`.
+ */
+export function openAICompatibleReasoningTwin(model: string | undefined) {
+  const prefix = `${OPENAI_COMPATIBLE_PROVIDER}/`;
+  if (!model?.startsWith(prefix)) return undefined;
+  const modelID = model.slice(prefix.length);
+  const id = `${modelID}~no-reasoning-replay`;
+  const modalities = openAICompatibleModalities(undefined);
+  const twin = {
+    modelID,
+    name: modelID,
+    limit: openAICompatibleLimit(undefined),
+    capabilities: modalities && { input: modalities.input, output: modalities.output },
+    compatibility: { requireReasoning: false },
+  };
+  return { id, providers: { [OPENAI_COMPATIBLE_PROVIDER]: { models: { [id]: twin } } } };
+}
+
+/**
  * What each opencode SDK joins onto `options.baseURL`, reconciled against the
  * env var's own convention. `@ai-sdk/anthropic` posts to `${baseURL}/messages`,
  * but `ANTHROPIC_BASE_URL` is a bare host — claude-code and Anthropic's SDKs

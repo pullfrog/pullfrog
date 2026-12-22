@@ -807,17 +807,29 @@ export function isKimiPlanTierError(text: string): boolean {
  * this gates hardcodes "Your Claude subscription" and an `ANTHROPIC_API_KEY`
  * remedy — so a ChatGPT-subscription run (a supported configuration; see
  * `installCodexAuth`) would be told to fix a subscription it does not have.
- * That is the exact wrong-CTA defect this classifier exists to prevent.
+ * That is the exact wrong-CTA defect this classifier exists to prevent. The
+ * per-model rungs come from the catalog's `claude-<family>` aliases, so a family
+ * is matched the day it is catalogued: `You've reached your Fable limit. Switch
+ * to another model to continue.` fell through as a plain failure while the list
+ * stopped at Haiku.
  *
  * Capture group 1 is the reset stamp when present, bounded by quote/newline
  * because the message often arrives inside a JSON dump — a greedy `.+` there
  * renders `9:20pm (UTC)","type":...` into the user-facing copy.
  */
-const CLAUDE_SESSION_LIMIT_PATTERN =
-  /hit your (?:session|weekly|(?:five|5)-hour|Opus|Sonnet|Haiku)\s+limit(?:\s*·\s*resets\s+([^"\n]+))?/i;
+function claudeSessionLimitPattern(): RegExp {
+  const families = Object.keys(providers.anthropic?.models ?? {}).flatMap(
+    (alias) => /^claude-(\w+)$/.exec(alias)?.[1] ?? []
+  );
+  const rungs = ["session", "weekly", "(?:five|5)-hour", ...families].join("|");
+  return new RegExp(
+    `(?:hit|reached) your (?:${rungs})\\s+limit(?:\\s*·\\s*resets\\s+([^"\\n]+))?`,
+    "i"
+  );
+}
 
 export function isClaudeSessionLimitError(text: string): boolean {
-  return CLAUDE_SESSION_LIMIT_PATTERN.test(text);
+  return claudeSessionLimitPattern().test(text);
 }
 
 const SIGN_IN_AGAIN = (command: string) => `Sign in again by running \`${command}\` in a terminal`;
@@ -1052,7 +1064,7 @@ export function formatApiKeyErrorSummary(params: {
   // send the user to fix something that isn't broken. lead with the reset time
   // — it's the only thing that stops them re-triggering into the same wall.
   if (isClaudeSessionLimitError(params.raw)) {
-    const reset = CLAUDE_SESSION_LIMIT_PATTERN.exec(params.raw)?.[1]?.trim();
+    const reset = claudeSessionLimitPattern().exec(params.raw)?.[1]?.trim();
     return renderFailure({
       headline: "Your Claude subscription has hit its usage limit.",
       detail: `${reset ? `It resets at **${reset}**. ` : ""}Re-trigger after that, or connect an Anthropic API key, which Pullfrog falls back to automatically.`,

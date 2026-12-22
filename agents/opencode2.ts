@@ -61,6 +61,7 @@ import {
   stallError,
   withServerStderr,
 } from "./opencodeSession.ts";
+import { openAICompatibleReasoningTwin } from "./opencodeShared.ts";
 import type { AgentResult, AgentUsage } from "./shared.ts";
 
 export const opencode2: OpencodeDriver = {
@@ -70,7 +71,11 @@ export const opencode2: OpencodeDriver = {
     // global layer ranks below a checkout's config, so a repo that picked a provider keeps it.
     writeFileSync(
       join(params.configHome, "opencode", "opencode.json"),
-      JSON.stringify({ websearch: defaultWebSearch(params.config.model) })
+      JSON.stringify({
+        websearch: defaultWebSearch(params.config.model),
+        // a layer of its own: V2 lets one document define a provider wholesale, and this only adds to it
+        providers: openAICompatibleReasoningTwin(params.config.model)?.providers,
+      })
     );
     return {
       // the V1-shaped config is normalized in memory by V2; these keys exist only in V2.
@@ -173,6 +178,8 @@ async function open(launch: OpencodeLaunch): Promise<OpencodeSession> {
     ],
   });
   log.info(`» opencode session: ${session.id}`);
+  let current = model;
+  const twin = openAICompatibleReasoningTwin(launch.model);
 
   const ctx: RunnerContext = {
     ...createRunState(launch, session.id),
@@ -213,11 +220,15 @@ async function open(launch: OpencodeLaunch): Promise<OpencodeSession> {
       });
     },
     dropDeclaredEffort: async () => {
-      if (!launch.effort.declarable || !model?.variant) return false;
-      await client.session.switchModel({
-        sessionID: session.id,
-        model: { providerID: model.providerID, id: model.id },
-      });
+      if (!launch.effort.declarable || !current?.variant) return false;
+      current = { providerID: current.providerID, id: current.id };
+      await client.session.switchModel({ sessionID: session.id, model: current });
+      return true;
+    },
+    dropReasoningReplay: async () => {
+      if (!current || !twin || current.id === twin.id) return false;
+      current = { ...current, id: twin.id };
+      await client.session.switchModel({ sessionID: session.id, model: current });
       return true;
     },
     close: async () => {
