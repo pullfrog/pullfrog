@@ -68,10 +68,10 @@ export type RunStatusCheckConclusion =
   | "skipped";
 
 /**
- * What stopped a run without saying anything about the change: the model provider's usage limit, or
- * the customer's own Router spend settings.
+ * What stopped a run without saying anything about the change: the model provider's usage limit, the
+ * customer's own Router spend settings, or GitHub, which accepted the run and never started it.
  */
-export type RunStop = "usage-limit" | "router-spend";
+export type RunStop = "usage-limit" | "router-spend" | "never-started";
 
 /** the stop a run's flags record, whether they come from `toolState` or its `WorkflowRun` row. */
 export function runStop(run: {
@@ -232,6 +232,11 @@ const STOP_OUTPUT: Record<RunStop, { title: string; summary: string }> = {
     title: "Pullfrog Router out of credit",
     summary:
       "The run stopped because your Pullfrog Router balance ran out or hit its monthly spend limit. The comment on the PR says how to top up or raise the limit; Pullfrog does not re-run it automatically.",
+  },
+  "never-started": {
+    title: "GitHub never started this run",
+    summary:
+      "GitHub accepted this workflow run and left it queued with no job for an hour, so Pullfrog stopped tracking it. Nothing ran and nothing was billed; check whether other workflows run in Actions, or share this run with GitHub Support.",
   },
 };
 

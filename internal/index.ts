@@ -166,6 +166,7 @@ export {
   failedRunConclusion,
   finalizeRunStatusCheck,
   RUN_STATUS_CHECK_NAME,
+  type RunStop,
   runStatusCheckNeedsFinalizing,
   runStop,
 } from "../utils/runStatusCheck.ts";
