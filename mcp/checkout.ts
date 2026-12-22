@@ -253,11 +253,32 @@ async function fetchMissingCommits(
   if (missing.length === 0) return;
   const isShallow =
     $("git", ["rev-parse", "--is-shallow-repository"], { log: false }).trim() === "true";
+  const before = objectStoreSize();
+  const startedAt = Date.now();
   await $gitFetchWithDeepen(
     ["--no-tags", ...(isShallow ? ["--depth=1"] : []), "origin", ...missing],
     { token: ctx.gitToken, refreshGitToken: ctx.refreshGitToken, signal: params.signal },
     `previous revision ${missing.map((sha) => sha.slice(0, 7)).join(" ")}`
   );
+  const after = objectStoreSize();
+  // whether a slow one moved data or only negotiated, which want different fixes (#1942)
+  log.info(
+    `» previous revision fetch: ${after.objects - before.objects} objects, ${after.kib - before.kib} KiB in ${Math.round((Date.now() - startedAt) / 1000)}s`
+  );
+}
+
+/** objects and KiB in the object store, loose and packed */
+function objectStoreSize() {
+  const stats = Object.fromEntries(
+    $("git", ["count-objects", "-v"], { log: false })
+      .trim()
+      .split("\n")
+      .map((line) => line.split(": "))
+  );
+  return {
+    objects: Number(stats.count) + Number(stats["in-pack"]),
+    kib: Number(stats.size) + Number(stats["size-pack"]),
+  };
 }
 
 type IncrementalDiffParams = {
