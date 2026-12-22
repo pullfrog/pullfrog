@@ -6,6 +6,7 @@ import { apiFetch } from "./apiFetch.ts";
 import type { CommercialRefusal } from "./billingErrors.ts";
 import { log } from "./cli.ts";
 import type { RepoContext } from "./github.ts";
+import { TRANSIENT_BACKOFF } from "./isTransientNetworkError.ts";
 import type { CredentialAccess } from "./subscriptionCredentials.ts";
 
 /**
@@ -252,7 +253,7 @@ export async function fetchRunContext(params: {
       },
       name: "run-context",
       timeout: 30_000,
-      retry: [1000, 3000],
+      retry: TRANSIENT_BACKOFF,
     })(
       `/api/repo/${params.repoContext.owner}/${params.repoContext.name}/run-context${search ? `?${search}` : ""}`
     );

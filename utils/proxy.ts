@@ -38,6 +38,7 @@ import {
 import { log, writeSummary } from "./cli.ts";
 import { reportErrorToComment } from "./errorReport.ts";
 import { fetchIdTokenFromStash, isTransientTokenError, type OidcCredentials } from "./github.ts";
+import { TRANSIENT_BACKOFF } from "./isTransientNetworkError.ts";
 import type { ResolvedPayload } from "./payload.ts";
 import { maskSecret } from "./secretCommands.ts";
 
@@ -76,7 +77,7 @@ async function mintProxyKey(ctx: {
       },
       name: "proxy key mint",
       retry: (error, attempt) =>
-        error instanceof TransientError ? yes.backoff([1000, 2000], attempt) : -1,
+        error instanceof TransientError ? yes.backoff(TRANSIENT_BACKOFF, attempt) : -1,
     })();
 
     if (response.status === 402) {
@@ -151,7 +152,7 @@ async function buildProxyTokenHeaders(ctx: {
       run: () => fetchIdTokenFromStash(creds),
       name: "ID token mint",
       retry: (error, attempt) =>
-        isTransientTokenError(error) ? yes.backoff([1000, 2000], attempt) : -1,
+        isTransientTokenError(error) ? yes.backoff(TRANSIENT_BACKOFF, attempt) : -1,
     })();
     return {
       Authorization: `Bearer ${oidcToken}`,

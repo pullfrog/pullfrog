@@ -37,7 +37,13 @@ export function isTransientOctokitError(error: unknown): boolean {
   return isTransientNetworkError(error);
 }
 
+/**
+ * an upstream brownout lasts minutes, not seconds (2026-12-22: GitHub 503'd every call for ~150s,
+ * and our own routes with it), so a call whose failure fails the run waits out ~3 minutes.
+ */
+export const TRANSIENT_BACKOFF = [1000, 5000, 15_000, 30_000, 60_000, 60_000, 60_000];
+
 /** the `yes` retry for an octokit call: back off on a transient failure, give up on any other. */
 export function retryTransientOctokit(error: unknown, attempt: number): number {
-  return isTransientOctokitError(error) ? yes.backoff([500, 2000], attempt) : -1;
+  return isTransientOctokitError(error) ? yes.backoff(TRANSIENT_BACKOFF, attempt) : -1;
 }

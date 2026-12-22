@@ -6,6 +6,7 @@ import { throttling } from "@octokit/plugin-throttling";
 import { Octokit } from "@octokit/rest";
 import * as yes from "yes";
 import { apiFetch } from "./apiFetch.ts";
+import { TRANSIENT_BACKOFF } from "./isTransientNetworkError.ts";
 import { maskSecret } from "./secretCommands.ts";
 
 /** OIDC audience for Pullfrog API token exchanges */
@@ -466,7 +467,7 @@ export async function acquireNewToken(opts?: AcquireTokenOptions): Promise<strin
     run: () => (viaOIDC ? acquireTokenViaOIDC(opts) : acquireTokenViaGitHubApp(opts)),
     name: "token exchange",
     retry: (error, attempt) =>
-      isTransientTokenError(error) ? yes.backoff([1000, 2000], attempt) : -1,
+      isTransientTokenError(error) ? yes.backoff(TRANSIENT_BACKOFF, attempt) : -1,
   })();
 }
 
