@@ -119,6 +119,7 @@ const BYOK_ONLY_MODELS = new Set<string>([
   "kimi-for-coding/kimi-k3-256k",
   "kimi-for-coding/kimi-k2",
   "kimi-for-coding/kimi-k2-highspeed",
+  "kimi-for-coding/kimi-flash",
   // the same reason for a MiniMax M Plan subscription.
   "minimax-coding-plan/minimax-m4",
   "minimax-coding-plan/minimax-flash",
@@ -139,6 +140,8 @@ const BYOK_ONLY_MODELS = new Set<string>([
   "github-copilot/mai-code-flash",
   // OpenRouter dropped every LongCat on 2026-11-21.
   "opencode-go/longcat",
+  // no OpenRouter route yet; rule 9 flags it once OpenRouter lists it.
+  "opencode-go/kimi-flash",
 ]);
 
 describe("openRouterResolve completeness", () => {

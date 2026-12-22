@@ -537,6 +537,12 @@ export const bundledProviders = {
         // alias carried it too.
         effort: ["none", "low", "high", "max"],
       },
+      "kimi-flash": {
+        displayName: "Kimi Flash",
+        description: "Included in every Kimi membership tier",
+        resolve: "kimi-code-plan-cn/k3.2-flash",
+        effort: ["low", "high", "max"],
+      },
       "kimi-k2-highspeed": {
         displayName: "Kimi K2 HighSpeed",
         description: "~6x output speed for ~3x quota · needs Allegretto or above",
@@ -1198,6 +1204,12 @@ export const bundledProviders = {
         // Go dropped k2.7-code from `/v1/models` and models.dev by 2026-12-01, as Zen did on
         // 2026-11-20; stored picks land on K3.
         fallback: "opencode-go/kimi-k3",
+      },
+      // Kimi's cheap tier (0.30/1.20 against K3.1 Pro's 2/10), with no OpenRouter route yet.
+      "kimi-flash": {
+        displayName: "Kimi Flash",
+        resolve: "opencode-go/kimi-k3.2-flash",
+        effort: ["low", "high", "max"],
       },
       // DeepSeek and Muse Spark are deliberately ABSENT even though Go serves
       // them and prices DeepSeek Pro below Zen. each sits behind a per-workspace
