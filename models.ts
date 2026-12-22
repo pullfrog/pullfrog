@@ -1338,14 +1338,14 @@ export const bundledProviders = {
       },
       "claude-opus": {
         displayName: "Claude Opus",
-        resolve: "github-copilot/claude-opus-5.5",
+        resolve: "github-copilot/claude-opus-5.6",
         effort: ["low", "medium", "high", "xhigh", "max"],
         preferred: true,
         subagentModel: "claude-sonnet",
       },
       "claude-sonnet": {
         displayName: "Claude Sonnet",
-        resolve: "github-copilot/claude-sonnet-5.5",
+        resolve: "github-copilot/claude-sonnet-5.6",
         effort: ["low", "medium", "high", "xhigh", "max"],
       },
       "claude-haiku": {
