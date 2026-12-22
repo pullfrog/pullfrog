@@ -220,6 +220,8 @@ export interface ToolState {
     { commentId: number; url: string | undefined; bodyWithFooter: string }
   >;
   dependencyInstallation?: {
+    // the commit prep installed, so a later checkout that changes its inputs can be told apart (#1931)
+    head: string;
     status: "not_started" | "in_progress" | "completed" | "failed";
     promise: Promise<PrepResult[]> | undefined;
     results: PrepResult[] | undefined;

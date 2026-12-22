@@ -33,6 +33,8 @@ export type PrepOptions = {
 
 export interface PrepDefinition {
   name: string;
+  /** file names a change to which, anywhere in the tree, means this step installs something else */
+  inputs: string[];
   shouldRun: () => Promise<boolean> | boolean;
   run: (options: PrepOptions) => Promise<PrepResult>;
 }

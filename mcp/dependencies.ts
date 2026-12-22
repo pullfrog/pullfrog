@@ -1,6 +1,7 @@
 import type { PrepOptions, PrepResult } from "../prep/index.ts";
-import { runPrepPhase } from "../prep/index.ts";
+import { changedPrepInputs, runPrepPhase } from "../prep/index.ts";
 import { packageManagerBinDir } from "../utils/packageManager.ts";
+import { $ } from "../utils/shell.ts";
 import type { ToolContext } from "./server.ts";
 import { execute, tool } from "./shared.ts";
 
@@ -63,6 +64,20 @@ Inspect the repository structure to determine how dependencies should be install
   return lines.join("\n\n");
 }
 
+const currentHead = () => $("git", ["rev-parse", "HEAD"], { log: false }).trim();
+
+/**
+ * a note for a checkout since prep (a PR's, from `checkout_pr`) that changed what it installed from.
+ * prep does not run again: its restore of tracked files would revert the agent's edits (#1931).
+ */
+export function staleInstallNote(ctx: ToolContext): string {
+  const install = ctx.toolState.dependencyInstallation;
+  if (!install || ctx.payload.shell === "disabled") return "";
+  const changed = changedPrepInputs({ from: install.head, to: currentHead() });
+  if (changed.length === 0) return "";
+  return ` The dependency install covers the tree from before checkout_pr, which changed ${changed.join(", ")}. Reinstall with the project's package manager in the shell, if you have not since, before running anything that needs dependencies.`;
+}
+
 /**
  * start dependency installation in the background (non-blocking, idempotent).
  * called eagerly from main.ts at startup and also available via MCP tools.
@@ -83,6 +98,7 @@ export function startInstallation(ctx: ToolContext): void {
   // initialize state and start installation
   const promise = runPrepPhase(prepOptions);
   ctx.toolState.dependencyInstallation = {
+    head: currentHead(),
     status: "in_progress",
     promise,
     results: undefined,
@@ -119,7 +135,7 @@ export function StartDependencyInstallationTool(ctx: ToolContext) {
         return {
           status: state.status,
           message: `Dependency installation already completed.`,
-          summary: formatPrepResults(state.results || []),
+          summary: formatPrepResults(state.results || []) + staleInstallNote(ctx),
         };
       }
 
@@ -164,7 +180,7 @@ export function AwaitDependencyInstallationTool(ctx: ToolContext) {
       if (state.status === "completed" || state.status === "failed") {
         return {
           status: state.status,
-          message: formatPrepResults(state.results || []),
+          message: formatPrepResults(state.results || []) + staleInstallNote(ctx),
         };
       }
 
@@ -177,7 +193,7 @@ export function AwaitDependencyInstallationTool(ctx: ToolContext) {
 
       return {
         status: state.status,
-        message: formatPrepResults(results),
+        message: formatPrepResults(results) + staleInstallNote(ctx),
       };
     }),
   });

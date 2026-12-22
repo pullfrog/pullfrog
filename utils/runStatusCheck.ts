@@ -140,6 +140,7 @@ export interface RunStatusCheckOctokit {
         ref: string;
         check_name?: string;
         status?: "queued" | "in_progress" | "completed";
+        request?: { signal: AbortSignal };
       }) => Promise<{
         data: { check_runs: { id: number; app?: { slug?: string | null } | null }[] };
       }>;
@@ -252,7 +253,7 @@ function terminalOutput(params: {
  *
  * Best-effort: a transient 5xx, a repo that revoked `checks: write`, or a PR whose head
  * has already been deleted must never stop a run from dispatching. Returns undefined on
- * failure, which every caller treats as "no check to finalize".
+ * failure, or once `signal` has aborted, which every caller treats as "no check to finalize".
  */
 export async function createRunStatusCheck(params: {
   octokit: RunStatusCheckOctokit;
@@ -260,6 +261,7 @@ export async function createRunStatusCheck(params: {
   repo: string;
   headSha: string;
   detailsUrl: string | undefined;
+  signal: AbortSignal;
 }): Promise<number | undefined> {
   // reuse an in-flight check on this sha rather than adding a second identical row.
   // concurrent Pullfrog runs on one head are routine (an auto-review plus an @pullfrog
@@ -272,6 +274,7 @@ export async function createRunStatusCheck(params: {
       ref: params.headSha,
       check_name: RUN_STATUS_CHECK_NAME,
       status: "in_progress",
+      request: { signal: params.signal },
     })
     .catch(() => undefined);
   // ...but only a check we can actually PATCH. the generated workflow names its
@@ -284,6 +287,9 @@ export async function createRunStatusCheck(params: {
     (run) => run.app?.slug !== GITHUB_ACTIONS_APP_SLUG
   );
   if (reusable) return reusable.id;
+  // the POST itself takes no signal: one GitHub accepted after an abort would leave an
+  // `in_progress` check whose id nobody recorded, and nothing would ever close it.
+  if (params.signal.aborted) return undefined;
 
   const createParams: CreateCheckRunParams = {
     owner: params.owner,
@@ -392,8 +398,9 @@ export async function createTerminalRunStatusCheck(params: {
  * blind re-PATCH silently strips that link seconds after it appears. It also resets
  * `completed_at`, discarding the duration GitHub renders as "Successful in 2m".
  *
- * Returns false when GitHub cannot be reached: a backstop that cannot confirm the check
- * is unfinished must not overwrite a good one.
+ * Throws when GitHub cannot be reached: a backstop that cannot confirm the check is
+ * unfinished must not overwrite a good one, and must not take the failed read as an
+ * answer either, or the check is never looked at again (#1930).
  */
 export async function runStatusCheckNeedsFinalizing(params: {
   octokit: RunStatusCheckOctokit;
@@ -401,14 +408,10 @@ export async function runStatusCheckNeedsFinalizing(params: {
   repo: string;
   checkRunId: number;
 }): Promise<boolean> {
-  try {
-    const existing = await params.octokit.rest.checks.get({
-      owner: params.owner,
-      repo: params.repo,
-      check_run_id: params.checkRunId,
-    });
-    return existing.data.status !== "completed";
-  } catch {
-    return false;
-  }
+  const existing = await params.octokit.rest.checks.get({
+    owner: params.owner,
+    repo: params.repo,
+    check_run_id: params.checkRunId,
+  });
+  return existing.data.status !== "completed";
 }

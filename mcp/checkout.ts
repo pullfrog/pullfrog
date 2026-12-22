@@ -25,6 +25,7 @@ import { executeLifecycleHook } from "../utils/lifecycle.ts";
 import { parsePatch } from "../utils/patch.ts";
 import { computeIncrementalDiff, type IncrementalDiffResult } from "../utils/rangeDiff.ts";
 import { $ } from "../utils/shell.ts";
+import { staleInstallNote } from "./dependencies.ts";
 import { rejectIfLeadingDash } from "./git.ts";
 import { commentableLinesForFile } from "./review.ts";
 import type { ToolContext } from "./server.ts";
@@ -1113,7 +1114,8 @@ export function CheckoutPrTool(ctx: ToolContext) {
         impactInstructions +
         codenavInstructions +
         hookWarningInstructions +
-        commitLogInstructions,
+        commitLogInstructions +
+        staleInstallNote(ctx),
     } satisfies CheckoutPrResult;
   };
 

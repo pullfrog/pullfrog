@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { detect } from "package-manager-detector";
 import { resolveCommand } from "package-manager-detector/commands";
+import { LOCKS } from "package-manager-detector/constants";
 import { DEPENDENCY_INSTALL_DEADLINE_MS } from "../utils/activity.ts";
 import { log } from "../utils/cli.ts";
 import {
@@ -15,6 +16,7 @@ import type { NodePackageManager, NodePrepResult, PrepDefinition, PrepOptions } 
 
 export const installNodeDependencies: PrepDefinition = {
   name: "installNodeDependencies",
+  inputs: ["package.json", ...Object.keys(LOCKS)],
 
   shouldRun: () => {
     const packageJsonPath = join(process.cwd(), "package.json");

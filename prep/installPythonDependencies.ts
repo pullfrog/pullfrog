@@ -112,6 +112,7 @@ async function installTool(name: string): Promise<string | null> {
 
 export const installPythonDependencies: PrepDefinition = {
   name: "installPythonDependencies",
+  inputs: PYTHON_CONFIGS.map((config) => config.file),
 
   shouldRun: async () => {
     // check if python is available

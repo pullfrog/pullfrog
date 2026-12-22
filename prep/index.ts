@@ -1,5 +1,7 @@
+import { basename } from "node:path";
 import { performance } from "node:perf_hooks";
 import { log } from "../utils/cli.ts";
+import { $ } from "../utils/shell.ts";
 import { dirtyTrackedPaths, restoreDirtiedSince } from "../utils/worktree.ts";
 import { installNodeDependencies } from "./installNodeDependencies.ts";
 import { installPythonDependencies } from "./installPythonDependencies.ts";
@@ -9,6 +11,15 @@ export type { PrepOptions, PrepResult } from "./types.ts";
 
 // register all prep steps here
 const prepSteps: PrepDefinition[] = [installNodeDependencies, installPythonDependencies];
+
+/** the files a prep step installs from that differ between two commits. */
+export function changedPrepInputs(params: { from: string; to: string }): string[] {
+  const inputs = new Set(prepSteps.flatMap((step) => step.inputs));
+  // no rename detection: it reads blobs a partial clone may lack, and fetching them needs auth
+  return $("git", ["diff", "--no-renames", "--name-only", params.from, params.to], { log: false })
+    .split("\n")
+    .filter((path) => inputs.has(basename(path)));
+}
 
 /**
  * run all prep steps sequentially.
