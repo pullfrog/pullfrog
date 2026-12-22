@@ -131,7 +131,7 @@ import {
   getMcpTokenRefresh,
   resolveTokens,
 } from "./utils/token.ts";
-import { reportUsageLimit } from "./utils/usageLimit.ts";
+import { reportRunStop } from "./utils/usageLimit.ts";
 import {
   cleanupVertexCredentials,
   materializeVertexCredentials,
@@ -1229,8 +1229,8 @@ export async function main(): Promise<MainResult> {
       modelsCatalogFailure: getModelsCatalogFailure(),
     });
     await writeRunErrorOutputs({ rendered, toolState });
-    await reportUsageLimit(
-      { runId: runInfo.runId, apiToken: runContext.apiToken, toolState },
+    await reportRunStop(
+      { runId: runInfo.runId, apiToken: runContext.apiToken, toolState, payload },
       error
     );
 

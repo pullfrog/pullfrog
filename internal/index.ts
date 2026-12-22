@@ -167,6 +167,7 @@ export {
   finalizeRunStatusCheck,
   RUN_STATUS_CHECK_NAME,
   runStatusCheckNeedsFinalizing,
+  runStop,
 } from "../utils/runStatusCheck.ts";
 export { isUnsendableSecret } from "../utils/secrets.ts";
 export * from "../utils/subscriptionCredentials.ts";

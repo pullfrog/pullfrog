@@ -12,6 +12,7 @@ import {
   parseCheckRunId,
   RUN_STATUS_CHECK_NAME,
   type RunStatusCheckConclusion,
+  runStop,
 } from "./runStatusCheck.ts";
 
 /**
@@ -50,13 +51,10 @@ export async function reportStatusChecks(
   const checkRunId = parseCheckRunId(ctx.payload.checkRun);
   if (checkRunId === undefined && !ctx.payload.runStatusCheck && !ctx.payload.approvalCheck) return;
 
-  const usageLimited = ctx.toolState.usageLimited === true;
+  const stop = params.runSucceeded ? undefined : runStop(ctx.toolState);
   const conclusion: RunStatusCheckConclusion = params.runSucceeded
     ? "success"
-    : failedRunConclusion({
-        usageLimited,
-        failCheckOnUsageLimit: ctx.payload.failCheckOnUsageLimit,
-      });
+    : failedRunConclusion({ stop, failCheckOnUsageLimit: ctx.payload.failCheckOnUsageLimit });
   const detailsUrl = ctx.runId
     ? `https://github.com/${ctx.repo.owner}/${ctx.repo.name}/actions/runs/${ctx.runId}`
     : undefined;
@@ -79,7 +77,7 @@ export async function reportStatusChecks(
     detailsUrl,
     reviewUrl: approval?.url,
     note,
-    usageLimited,
+    stop,
   };
 
   if (checkRunId !== undefined) {

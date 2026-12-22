@@ -62,7 +62,7 @@ const NUMBER_KEYS = [
  * one-way flags, only ever sent as `true`. Keep in sync with `BOOLEAN_FIELDS` in the server route,
  * except `followUp`: no column, it asks the server to review a push it held while this review ran.
  */
-const FLAG_KEYS = ["reviewSkipped", "usageLimited", "followUp"] as const;
+const FLAG_KEYS = ["reviewSkipped", "usageLimited", "spendStopped", "followUp"] as const;
 
 export type WorkflowRunPatch = Partial<Record<(typeof STRING_KEYS)[number], string | undefined>> &
   Partial<Record<(typeof NUMBER_KEYS)[number], number>> &

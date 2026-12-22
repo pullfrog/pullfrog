@@ -5,18 +5,31 @@ import { CredentialPoolRefusedError, subscriptionLimits } from "./apiKeys.ts";
 import { log } from "./cli.ts";
 import { patchWorkflowRunFields } from "./patchWorkflowRunFields.ts";
 import { chatgptPlanRefusal } from "./providerErrors.ts";
-import { isUsageLimitFailure } from "./runErrorRenderer.ts";
+import { isRouterSpendFailure, isUsageLimitFailure } from "./runErrorRenderer.ts";
 import { subscriptionFor, subscriptionNameSchema } from "./subscriptionCredentials.ts";
 import { probeSubscription } from "./subscriptionProbe.ts";
 
-type ReportCtx = Pick<ToolContext, "runId" | "apiToken" | "toolState">;
+type ReportCtx = Pick<ToolContext, "runId" | "apiToken" | "toolState" | "payload">;
 
 /**
- * Tell Pullfrog this run failed on a usage window that lifts on its own, and when the provider
- * says it lifts. The server sends no failure email over one, and re-runs a review once it has
- * reset. see wiki/limit-retry.md.
+ * Tell Pullfrog what stopped this run when it was nothing about the change: the Router balance its
+ * account allows, or a usage window that lifts on its own, with when the provider says it lifts.
+ * The server sends no failure email over a usage window, and re-runs a review once it has reset.
+ * see wiki/limit-retry.md.
  */
-export async function reportUsageLimit(ctx: ReportCtx, error: unknown): Promise<void> {
+export async function reportRunStop(ctx: ReportCtx, error: unknown): Promise<void> {
+  const spent = isRouterSpendFailure({
+    errorMessage: error instanceof Error ? error.message : String(error),
+    routerActive: !!ctx.payload.proxyModel,
+    trial: ctx.toolState.modelClamped?.reason === "trial",
+    oss: ctx.toolState.oss === true,
+  });
+  if (spent) {
+    log.info("» the run spent the Router balance its account allows");
+    ctx.toolState.spendStopped = true;
+    await patchWorkflowRunFields(ctx, { spendStopped: true });
+    return;
+  }
   const resets = await usageLimitResets(ctx, error);
   if (!resets) return;
   const known = resets.flatMap((reset) => (reset ? [reset.getTime()] : []));

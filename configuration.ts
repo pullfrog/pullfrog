@@ -238,7 +238,7 @@ export const repoConfigFields: ConfigField[] = [
     key: "review.status-check-usage-limit",
     field: "failCheckOnUsageLimit",
     kind: "toggle",
-    description: "fail the run status check when a usage limit stops the run",
+    description: "fail the run status check when a usage limit or Router balance stops the run",
   },
   {
     key: "review.approval-check",

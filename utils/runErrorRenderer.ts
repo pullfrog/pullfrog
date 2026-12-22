@@ -689,6 +689,17 @@ function isHangMessage(message: string): boolean {
   return message.startsWith("activity timeout") || message.startsWith("agent still pending");
 }
 
+/** the run spent the Router balance its account allows. trial and OSS keys carry a cap of ours, not theirs. */
+export function isRouterSpendFailure(input: {
+  errorMessage: string;
+  routerActive: boolean;
+  trial: boolean;
+  oss: boolean;
+}): boolean {
+  if (!input.routerActive || input.trial || input.oss) return false;
+  return isRouterKeylimitExhaustedError(input.errorMessage);
+}
+
 /**
  * The run died on a usage window that lifts on its own: the bodies above that say to re-trigger
  * once it resets, checked in their order so a billing refusal that also says "limit" stays one.
