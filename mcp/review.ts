@@ -12,7 +12,7 @@ import { isPullfrog } from "../utils/isPullfrog.ts";
 import { countOutstandingPullfrogThreads } from "../utils/outstandingThreads.ts";
 import { parsePatch } from "../utils/patch.ts";
 import { patchWorkflowRunFields } from "../utils/patchWorkflowRunFields.ts";
-import { badgeHeadings, badgeInlineComment } from "../utils/severityBadge.ts";
+import { badgeInlineComment, badgeReviewBody, VERDICT_MARKERS } from "../utils/severityBadge.ts";
 import { deleteProgressComment, retireProgressCommentForReview } from "./comment.ts";
 import { assertOwnTarget } from "./currentObject.ts";
 import type { ToolContext } from "./server.ts";
@@ -311,13 +311,6 @@ export function duplicateReviewDecision(params: {
 }
 
 /**
- * verdict markers the review prompt mandates as the first characters of a
- * review body. their presence is the cheapest reliable proof that a body is a
- * real review rather than a probe payload.
- */
-const VERDICT_MARKERS = ["> ✅", "> ℹ️", "> [!IMPORTANT]", "> [!CAUTION]"];
-
-/**
  * shortest body we accept without a verdict marker. calibrated against real
  * data, and the margin is thin on purpose: the longest observed placeholder is
  * `Simple review body` (18) and the shortest observed legitimate body is
@@ -559,7 +552,7 @@ export function CreatePullRequestReviewTool(ctx: ToolContext) {
           log.info(`dropping ${emptyComments.length} inline comment(s) with no text`);
           comments = comments.filter((c) => !emptyComments.includes(c));
         }
-        if (body) body = badgeHeadings(fixDoubleEscapedString(body));
+        if (body) body = fixDoubleEscapedString(body);
 
         // a review posts permanently and cannot be retracted by any tool we
         // expose, so a placeholder probe is unrecoverable. see
@@ -1109,7 +1102,7 @@ async function createReviewOrComment(
   }
 }
 
-const VERDICT_REFUSED_NOTE = `\n\n> ℹ️ GitHub took this as a comment because it requires explicit repository access to approve or block a pull request here.${VERDICT_REFUSED_MARKER}`;
+const VERDICT_REFUSED_NOTE = `\n\n> GitHub took this as a comment because it requires explicit repository access to approve or block a pull request here.${VERDICT_REFUSED_MARKER}`;
 
 function isVerdictRefused(err: unknown, event: string | undefined): boolean {
   const message = err instanceof Error ? err.message : String(err);
@@ -1209,7 +1202,7 @@ async function publishDraftReview(
       pull_number: params.pull_number,
       review_id: pending.data.id,
       event: params.event!,
-      body: opts.body + footer,
+      body: badgeReviewBody(opts.body) + footer,
     });
   } catch (err) {
     // anything failed after the pending draft was created. leaving the draft

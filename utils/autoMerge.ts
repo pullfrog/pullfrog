@@ -5,6 +5,7 @@ import { log } from "./cli.ts";
 import { isPullfrog } from "./isPullfrog.ts";
 import { retryTransientOctokit } from "./isTransientNetworkError.ts";
 import { countOutstandingPullfrogThreads } from "./outstandingThreads.ts";
+import { CLEAN_PILL, WARN_PILL } from "./severityBadge.ts";
 
 /** narrow view of a PR review — the only fields the blocking-verdict logic reads. */
 type ReviewVerdict = { user: { login: string } | null; state: string };
@@ -135,7 +136,7 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
   const refuseUnprotected = async (): Promise<void> => {
     skip("base branch not protected — refusing CI-ungated merge");
     await comment(
-      "> ⚠️ Approved, but not merged: the base branch has no branch protection. Add a rule with at least one required status check so Pullfrog can hand off to auto-merge."
+      `> ${WARN_PILL} Approved, but not merged: the base branch has no branch protection. Add a rule with at least one required status check so Pullfrog can hand off to auto-merge.`
     );
   };
 
@@ -181,7 +182,7 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
     })();
     log.info(`autoMerge: pr=#${pullNumber} @ ${headSha.slice(0, 7)} → native auto-merge enabled`);
     await comment(
-      "> ✅ Approved — auto-merge enabled; GitHub will merge once required checks pass."
+      `> ${CLEAN_PILL} Approved — auto-merge enabled; GitHub will merge once required checks pass.`
     );
     return;
   } catch (error) {
@@ -189,7 +190,7 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
     if (isUnprotectedBase(error)) return refuseUnprotected();
     if (isAutoMergeDisallowed(error)) {
       await comment(
-        "> ⚠️ Approved, but auto-merge is off for this repo. Enable `Allow auto-merge` in Settings > General > Pull Requests."
+        `> ${WARN_PILL} Approved, but auto-merge is off for this repo. Enable \`Allow auto-merge\` in Settings > General > Pull Requests.`
       );
       return;
     }
@@ -224,6 +225,6 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
     `autoMerge: pr=#${pullNumber} @ ${headSha.slice(0, 7)} → merged directly ${merge.data.sha?.slice(0, 7)}`
   );
   await comment(
-    "> ✅ Merged autonomously after Pullfrog approved this PR and resolved all of its own review threads."
+    `> ${CLEAN_PILL} Merged autonomously after Pullfrog approved this PR and resolved all of its own review threads.`
   );
 }
