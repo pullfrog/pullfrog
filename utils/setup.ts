@@ -32,8 +32,8 @@ export function createTempDirectory(): { path: string; [Symbol.dispose]: () => v
   const path = mkdtempSync(join(tmpdir(), TEMP_DIR_PREFIX));
   process.env.PULLFROG_TEMP_DIR = path;
   log.info(`» created temp dir at ${path}`);
-  // a cancelled run exits from its signal handler, which skips the disposer, so
-  // the `post:` hook removes what it left. a GitHub-hosted VM is discarded anyway.
+  // a cancelled run never disposes (see wiki/action-bootstrap.md), so the `post:`
+  // hook removes what it left. a GitHub-hosted VM is discarded anyway.
   const tracked = process.env.RUNNER_ENVIRONMENT !== "github-hosted";
   if (tracked) saveSecretState(TEMP_DIR_STATE, path);
   return {
