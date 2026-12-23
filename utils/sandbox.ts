@@ -3,7 +3,15 @@
 // (action/utils/shell.ts `$`). changes here should be reflected in
 // wiki/security.md, docs/content/docs/security.mdx and self-hosted-runners.mdx.
 import { type SpawnSyncReturns, spawnSync } from "node:child_process";
-import { copyFileSync, lstatSync, mkdirSync, readlinkSync, statSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readlinkSync,
+  statSync,
+} from "node:fs";
 import { devNull, userInfo } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import {
@@ -439,15 +447,24 @@ export const CHECKOUT_MOVED =
 
 let gitDirId: string | undefined;
 
+function gitDirPath(): string {
+  return join(resolveRepoRoot(), ".git");
+}
+
 function readGitDirId(): string | undefined {
-  const gitDir = join(resolveRepoRoot(), ".git");
-  const result = spawnSync("stat", ["-L", "-c", "%d:%i", gitDir], { encoding: "utf-8" });
+  const result = spawnSync("stat", ["-L", "-c", "%d:%i", gitDirPath()], { encoding: "utf-8" });
   return result.status === 0 ? result.stdout.trim() : undefined;
 }
 
-/** called once the checkout exists, ahead of the setup hook and installs, which run repo code. */
+/**
+ * called once the checkout exists, ahead of the setup hook and installs, which run repo code. `.git`
+ * stays open until the action exits: on an overlay with layers on different file systems, a directory
+ * gets a new inode number each time the kernel drops it from cache, and an open one is never dropped.
+ */
 export function recordGitDir(): void {
-  gitDirId ??= readGitDirId();
+  if (gitDirId) return;
+  if (process.platform === "linux" && existsSync(gitDirPath())) openSync(gitDirPath(), "r");
+  gitDirId = readGitDirId();
 }
 
 /**
