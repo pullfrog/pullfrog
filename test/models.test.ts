@@ -110,6 +110,7 @@ const BYOK_ONLY_MODELS = new Set<string>([
   "vercel/muse-ember",
   "vercel/mistral-large",
   "vercel/mistral-flash",
+  "vercel/subq-savant",
   // same reason as the vercel/* entries, one step further: these aliases exist
   // to spend a Kimi MEMBERSHIP, and OpenRouter cannot resell one — its
   // `moonshotai/*` ids are the pay-as-you-go route the user picked these to

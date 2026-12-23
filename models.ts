@@ -1326,6 +1326,14 @@ export const bundledProviders = {
         effort: ["minimal", "low", "medium", "high", "xhigh", "max"],
         openRouterResolve: "openrouter/meta/muse-ember-1.1",
       },
+      // Subquadratic (2026-12-23), at 0.10/0.50 behind no workspace opt-in.
+      "subq-savant": {
+        displayName: "SubQ Savant",
+        resolve: "opencode-go/subq-savant-1.5",
+        effort: ["low", "high", "max"],
+        openRouterEffort: ["minimal", "low", "medium", "high", "xhigh", "max"],
+        openRouterResolve: "openrouter/subquadratic/subq-savant-1.5",
+      },
       "gpt-luna": {
         displayName: "GPT Luna",
         resolve: "opencode-go/gpt-6-luna",
@@ -1767,6 +1775,14 @@ export const bundledProviders = {
         effort: ["low", "high", "max"],
         openRouterResolve: "openrouter/mistralai/mistral-5-flash",
       },
+      // Subquadratic's 4M-context model (2026-12-21): GPT Sol's coding-agent
+      // score at a twentieth of its list price.
+      "subq-savant": {
+        displayName: "SubQ Savant",
+        resolve: "openrouter/subquadratic/subq-savant-1.5",
+        effort: ["minimal", "low", "medium", "high", "xhigh", "max"],
+        openRouterResolve: "openrouter/subquadratic/subq-savant-1.5",
+      },
     },
   }),
   vercel: provider({
@@ -1898,6 +1914,11 @@ export const bundledProviders = {
         displayName: "Mistral Flash",
         resolve: "vercel/mistral/mistral-5-flash",
         effort: ["none", "low", "medium", "high"],
+      },
+      "subq-savant": {
+        displayName: "SubQ Savant",
+        resolve: "vercel/subquadratic/subq-savant-1.5",
+        effort: ["low", "high", "max"],
       },
     },
   }),
