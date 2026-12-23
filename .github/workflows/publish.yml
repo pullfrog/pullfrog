@@ -218,6 +218,7 @@ jobs:
 
       # the job token cannot write a tag, so both are pushed with the deploy key the ruleset exempts
       - name: Tag the release and move the major tag
+        id: tag
         env:
           RELEASE_TAG_KEY: ${{ secrets.RELEASE_TAG_KEY }}
         run: |
@@ -240,9 +241,11 @@ jobs:
           major="v${VERSION%%.*}"
           latest="$(curl -sf https://registry.npmjs.org/-/package/pullfrog/dist-tags | jq -r .latest)"
           if [ "$latest" != "$VERSION" ]; then
+            echo "latest=false" >> "$GITHUB_OUTPUT"
             echo "🏷️ npm latest is $latest, so $major stays where it is"
             exit 0
           fi
+          echo "latest=true" >> "$GITHUB_OUTPUT"
           # the version tag's own commit, which differs from this run's on a re-dispatch of a version already tagged
           git fetch --quiet origin "refs/tags/$TAG"
           git push --force "$remote" "$(git rev-parse 'FETCH_HEAD^{commit}'):refs/tags/$major"
@@ -251,9 +254,11 @@ jobs:
       # last, and deliberately so: this is the only cosmetic step, and it is the one that
       # failed on 0.1.58. from here its failure costs a re-run, never a consumer outage.
       # the notes go through env and a file so their text can't break out of the command; a
-      # re-dispatch with corrected notes rewrites an existing release's body.
+      # re-dispatch with corrected notes rewrites an existing release's body. left to itself GitHub marks
+      # whichever release was created last as latest, which was 0.1.197 when it went out with 0.1.198.
       - name: Create GitHub Release
         env:
+          LATEST: ${{ steps.tag.outputs.latest }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NOTES: ${{ inputs.notes }}
         run: |
@@ -263,4 +268,4 @@ jobs:
             echo "📝 release $TAG already existed; its notes are rewritten from this dispatch"
             exit 0
           fi
-          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
+          gh release create "$TAG" --verify-tag --latest="$LATEST" --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
