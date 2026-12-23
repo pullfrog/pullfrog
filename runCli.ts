@@ -1,4 +1,5 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { accessSync, appendFileSync, constants, existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -175,11 +176,37 @@ function createRuntimeContext(): RuntimeContext {
 // `npx --yes pullfrog@<version>` resolution. a fresh per-invocation
 // subdirectory is mode 0700 and not pre-writable by anything earlier in
 // the job.
-function runCommand(params: { context: RuntimeContext; command: string; args: string[] }): void {
-  execFileSync(params.command, params.args, {
-    cwd: mkdtempSync(join(tmpdir(), "pullfrog-bootstrap-")),
+function runCommand(params: {
+  context: RuntimeContext;
+  command: string;
+  args: string[];
+}): Promise<void> {
+  return runChild({ ...params, cwd: mkdtempSync(join(tmpdir(), "pullfrog-bootstrap-")) });
+}
+
+/**
+ * the runner signals only this process when a job is cancelled. blocked in `execFileSync`, node 24
+ * dies on the signal and leaves the CLI running, so its cleanup (token revocation) never happens.
+ */
+async function runChild(params: {
+  context: RuntimeContext;
+  command: string;
+  args: string[];
+  cwd: string;
+}): Promise<void> {
+  const child = spawn(params.command, params.args, {
+    cwd: params.cwd,
     stdio: "inherit",
     env: params.context.env,
+  });
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.on(signal, () => child.kill(signal));
+  }
+  const [status, signal] = await once(child, "exit");
+  if (status === 0) return;
+  throw Object.assign(new Error(`Command failed: ${params.command} ${params.args.join(" ")}`), {
+    status,
+    signal,
   });
 }
 
@@ -289,7 +316,11 @@ async function resolvePackageSpec(): Promise<string> {
   }
 }
 
-function runPackageCli(context: RuntimeContext, packageSpec: string, cliArgs: string[]): void {
+async function runPackageCli(
+  context: RuntimeContext,
+  packageSpec: string,
+  cliArgs: string[]
+): Promise<void> {
   // `verify` here and not in `requireExecutable`: this is the one resolution
   // whose failure is unattributable, because a broken launcher dies before any
   // of our logging exists. see #1084.
@@ -297,7 +328,13 @@ function runPackageCli(context: RuntimeContext, packageSpec: string, cliArgs: st
   if (npxPath) {
     console.log(`» running ${packageSpec} via ${npxPath}`);
     prefetchPackage({ context, npxPath, packageSpec });
-    runCommand({ context, command: npxPath, args: ["--yes", packageSpec, ...cliArgs] });
+    // npx runs the package through `sh -c`, and Ubuntu's sh stays its parent and drops the signals
+    // npx forwards. `exec` makes the CLI replace that shell; Windows' cmd has no such word
+    const args =
+      process.platform === "win32"
+        ? [packageSpec, ...cliArgs]
+        : ["--package", packageSpec, "-c", ["exec", "pullfrog", ...cliArgs].join(" ")];
+    await runCommand({ context, command: npxPath, args: ["--yes", ...args] });
     return;
   }
 
@@ -306,7 +343,11 @@ function runPackageCli(context: RuntimeContext, packageSpec: string, cliArgs: st
     // corepack latches the first `latest` it sees and cannot launch a pnpm newer than itself (#1633)
     const pnpm = actionPackageJson.packageManager;
     console.warn(`» npx not found, using corepack ${pnpm.split("+")[0]} dlx`);
-    runCommand({ context, command: corepackPath, args: [pnpm, "dlx", packageSpec, ...cliArgs] });
+    await runCommand({
+      context,
+      command: corepackPath,
+      args: [pnpm, "dlx", packageSpec, ...cliArgs],
+    });
     return;
   }
 
@@ -354,23 +395,24 @@ function ensureActionDependencies(context: RuntimeContext): void {
   });
 }
 
-function runLocalCli(context: RuntimeContext, cliArgs: string[]): void {
+async function runLocalCli(context: RuntimeContext, cliArgs: string[]): Promise<void> {
   ensureActionDependencies(context);
-  execFileSync(process.execPath, ["cli.ts", ...cliArgs], {
+  await runChild({
+    context,
+    command: process.execPath,
+    args: ["cli.ts", ...cliArgs],
     cwd: context.actionRoot,
-    stdio: "inherit",
-    env: context.env,
   });
 }
 
 async function runPullfrogCliInner(context: RuntimeContext, cliArgs: string[]): Promise<void> {
   if (process.env.PULLFROG_FORCE_LOCAL_CLI === "1") {
-    runLocalCli(context, cliArgs);
+    await runLocalCli(context, cliArgs);
     return;
   }
 
   if (context.actionRef === "main" && context.actionRepository === "pullfrog/pullfrog") {
-    runLocalCli(context, cliArgs);
+    await runLocalCli(context, cliArgs);
     return;
   }
 
@@ -385,7 +427,7 @@ async function runPullfrogCliInner(context: RuntimeContext, cliArgs: string[]): 
   if (!savedSpec && process.env.GITHUB_STATE) {
     appendFileSync(process.env.GITHUB_STATE, `package_spec=${packageSpec}\n`);
   }
-  runPackageCli(context, packageSpec, cliArgs);
+  await runPackageCli(context, packageSpec, cliArgs);
 }
 
 // the inner CLI and the bootstrap install run with `stdio: "inherit"`, so on a

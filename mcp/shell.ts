@@ -18,7 +18,12 @@ import {
   getUsernsProbeError,
 } from "../utils/sandbox.ts";
 import { resolveEnv } from "../utils/secrets.ts";
-import { DEFAULT_MAX_RETAINED_BYTES, exitStatus, TailBuffer } from "../utils/subprocess.ts";
+import {
+  DEFAULT_MAX_RETAINED_BYTES,
+  exitStatus,
+  killTrackedChildren,
+  TailBuffer,
+} from "../utils/subprocess.ts";
 import type { ToolContext } from "./server.ts";
 import { execute, tool } from "./shared.ts";
 
@@ -342,6 +347,8 @@ Output is capped at ${MAX_OUTPUT_CHARS} chars: if exceeded, only the tail is ret
       // a harness runs its own `git` at that path, unasked, so this cannot wait for the next tool call
       if (checkoutMoved()) {
         log.error(`${CHECKOUT_MOVED}. stopping this run.`);
+        // the signal's own handler kills the harness only after the cleanup, which can take seconds
+        killTrackedChildren();
         process.kill(process.pid, "SIGTERM");
       }
 

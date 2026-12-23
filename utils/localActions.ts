@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { log } from "./cli.ts";
+import { onExitSignal } from "./exitHandler.ts";
 import { WORKING_TREE_GIT_ENV } from "./gitAuth.ts";
 import { $ } from "./shell.ts";
 
@@ -72,5 +73,6 @@ export function pinLocalActions(params: { cwd: string | undefined }): Disposable
       );
     }
   };
+  onExitSignal(restore);
   return { [Symbol.dispose]: restore };
 }

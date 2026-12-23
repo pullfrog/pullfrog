@@ -87,11 +87,14 @@ function installSignalHandler(): void {
       externalSignalHandler(signal);
       return;
     }
-    const count = activeChildren.size;
-    if (count > 0) {
-      log.info(`» received ${signal}, killing ${count} subprocess(es)...`);
-    }
-    killTrackedChildren();
+    // last, as the process exits: were the agent killed now, the run would report its death as a failure
+    process.once("exit", () => {
+      const count = activeChildren.size;
+      if (count > 0) {
+        log.info(`» received ${signal}, killing ${count} subprocess(es)...`);
+      }
+      killTrackedChildren();
+    });
   });
 }
 
