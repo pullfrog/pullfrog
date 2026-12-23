@@ -456,7 +456,8 @@ export interface ResolvedInstructions {
 /** how a run should use a learnings file it is pointed at. its headings are
  * not listed in the prompt: they cost every run tokens, and the no-learnings
  * holdout found no gain from the notes (wiki/learnings.md#result). */
-const SEARCH_LEARNINGS = "Search it for what the task needs rather than reading it whole.";
+const SEARCH_LEARNINGS =
+  "Search it for what the task needs, always before your first install or test, rather than reading it whole.";
 
 /** assemble the LEARNINGS prompt section: the file path and how to use it.
  * empty string when the seed step failed and there's no path to surface. */

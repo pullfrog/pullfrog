@@ -585,6 +585,8 @@ export const opencode = agent({
     // always. see wiki/sandbox-v2.md.
     delete env.OPENCODE_EXPERIMENTAL;
     delete env.OPENCODE_EXPERIMENTAL_CODE_MODE;
+    // V1 refuses `background: true` on a `task` without this; the V2 gate turns it off per call.
+    delete env.OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS;
     // both chains rotate mid-run inside opencode, so each needs a post-hook
     // writeback entry. the API key is dropped only for the provider whose
     // subscription is driving the run — an OPENAI_API_KEY outranks the Codex

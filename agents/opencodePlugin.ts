@@ -406,7 +406,11 @@ export default {
       const sessionID = typeof event?.sessionID === "string" ? event.sessionID : "";
       if (tool === "shell") throw new Error(${JSON.stringify(nativeShellRefusal(ctx, "shell"))});
       refuseEscape(tool, event.input);
-      if (tool === "subagent") refuseDispatch(event.input?.agent);
+      if (tool === "subagent") {
+        refuseDispatch(event.input?.agent);
+        // the turn and the lens budget both follow the call, so a child that outlives it escapes them
+        if (event.input?.background) event.input = { ...event.input, background: false };
+      }
       if (!sessionID || !tool) return;
       if (orchestratorSessionID === undefined) orchestratorSessionID = sessionID;
       if (sessionID === orchestratorSessionID) return;
