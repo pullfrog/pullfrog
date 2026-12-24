@@ -701,9 +701,10 @@ export async function checkoutPrBranch(
 
   // update repo state
   repoState.issueNumber = pr.number;
-  if (isFork) {
-    repoState.pushUrl = `https://github.com/${pr.headRepoFullName}.git`;
-  }
+  // set for a same-repo PR too: checking one out after a fork's left pushUrl on the fork
+  repoState.pushUrl = `https://github.com/${isFork ? pr.headRepoFullName : `${owner}/${name}`}.git`;
+  repoState.prBranches ??= new Map();
+  repoState.prBranches.set(pr.number, { url: repoState.pushUrl, branch: pr.headRef });
 
   // store push destination so push_branch can use it directly
   // git config is the primary mechanism, but repoState serves as a reliable fallback

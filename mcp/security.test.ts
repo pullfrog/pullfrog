@@ -630,6 +630,7 @@ describe("DeleteBranchTool - default-branch guard", () => {
     return {
       payload: { push: "enabled" },
       repo: { defaultBranch },
+      toolState: {},
       gitToken: "test-token",
     } as unknown as ToolContext;
   }

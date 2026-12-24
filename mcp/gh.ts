@@ -61,6 +61,9 @@ export function GhTool(ctx: ToolContext) {
       "Pushing, merging and ref writes are not available — use the git tools.",
     parameters: GhParams,
     execute: execute(async (params) => {
+      if (!ctx.ghToken) {
+        throw new Error("`gh` is closed for the rest of this run, since GitHub refused its push.");
+      }
       // isolate from any gh config the runner already has: a self-hosted runner
       // can carry a real user's ~/.config/gh/hosts.yml, which we must not use.
       const configDir = join(ctx.tmpdir, "gh-config");

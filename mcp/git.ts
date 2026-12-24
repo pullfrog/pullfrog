@@ -5,14 +5,15 @@ import { regex } from "arkregex";
 import { type } from "arktype";
 import { NON_COMMITTING_MODES } from "../modes.ts";
 import {
+  type PrBranch,
   primaryRepoState,
-  type RepoAccess,
   type RepoToolState,
   requireRepoState,
   type StoredPushDest,
 } from "../toolState.ts";
 import {
   assertApiCommittable,
+  CommitRefusedError,
   createSignedCommit,
   detectWorkingTreeChanges,
 } from "../utils/apiCommit.ts";
@@ -26,6 +27,7 @@ import {
 import { executeLifecycleHook, type LifecycleHookFailure } from "../utils/lifecycle.ts";
 import { isOutsideThread } from "../utils/payload.ts";
 import { $, gitAsync } from "../utils/shell.ts";
+import { assertNoRefusedPush } from "./currentObject.ts";
 import { resolveRepoCtx } from "./resolveRepoCtx.ts";
 import type { ToolContext } from "./server.ts";
 import { execute, tool } from "./shared.ts";
@@ -180,6 +182,13 @@ function validatePushDestination(
   const dest = getPushDestination(branch, repoState.pushDest, cwd);
 
   if (normalizeUrl(dest.url) !== normalizeUrl(pushUrl)) {
+    const pr = repoState.pushDest;
+    if (pr && pr.localBranch !== branch) {
+      throw new Error(
+        `Push blocked: this run checked out #${repoState.issueNumber}, so it can only push to ${pushUrl}, and '${branch}' would go to ${dest.url}. ` +
+          `push from '${pr.localBranch}' only if the commits belong on that pull request; otherwise report what could not be pushed.`
+      );
+    }
     throw new Error(
       `Push blocked: destination does not match expected repository.\n` +
         `Expected: ${pushUrl}\n` +
@@ -225,8 +234,20 @@ function assertWritableMode(ctx: ToolContext, toolName: string): void {
   }
 }
 
-/** target guards shared by push_branch and commit_changes: the cross-PR
- * backstop and the default-branch block. the default-branch block fires in
+/** whether a push lands on this PR branch, whatever the local branch or the remote is called. */
+function landsOn(pushDest: PushDestination, pr: PrBranch): boolean {
+  return pushDest.remoteBranch === pr.branch && normalizeUrl(pushDest.url) === normalizeUrl(pr.url);
+}
+
+/** the checked-out PRs this push would land on; two PRs can share one head branch. */
+function prsPushedTo(repoState: RepoToolState, pushDest: PushDestination): number[] {
+  return [...(repoState.prBranches ?? [])]
+    .filter((entry) => landsOn(pushDest, entry[1]))
+    .map((entry) => entry[0]);
+}
+
+/** target guards shared by push_branch and commit_changes: the refused-push stop, the
+ * cross-PR backstop and the default-branch block. the default-branch block fires in
  * restricted mode (any repo) and for every non-primary secondary — cross-repo
  * secondaries are PR-only by design, so a writable secondary must never push
  * straight to its default branch even when the primary's `push` is `enabled`. */
@@ -236,35 +257,40 @@ function assertPushTarget(
     branch: string;
     pushDest: PushDestination;
     defaultBranch: string;
-    access: RepoAccess;
+    repoState: RepoToolState;
   }
 ): void {
   const branch = params.branch;
   const pushDest = params.pushDest;
+  const access = params.repoState.access;
+  const refused = ctx.toolState.refusedPush;
+  // correcting the refused push is the one write left to the run
+  if (refused && !(refused.left !== "nothing" && landsOn(pushDest, refused))) {
+    assertNoRefusedPush(ctx, `push to '${pushDest.remoteBranch}'`);
+  }
+
   // backstop against cross-PR clobbers (zed-industries/cloud, 2026-05-18): a run
   // scoped to PR M may not push into another PR N it checked out. a run scoped to
   // no PR (an issue, a chat follow-up) may amend the PR it checks out, since
   // subagents, whose checkout_pr caused that incident, can no longer call it.
-  const prBranchMatch = branch.match(/^pr-(\d+)$/);
-  if (prBranchMatch && pushDest.remoteBranch !== branch) {
-    const prNumber = Number(prBranchMatch[1]);
-    const event = ctx.payload.event;
-    if (event.is_pr === true && event.issue_number !== prNumber) {
-      throw new Error(
-        `push blocked: local branch '${branch}' would push to '${pushDest.remoteName}/${pushDest.remoteBranch}', ` +
-          `but this run is scoped to PR #${event.issue_number}, not PR #${prNumber}. ` +
-          `you have probably landed your commit on the wrong branch. ` +
-          `switch to this run's own branch first and then push. ` +
-          `if the push to PR #${prNumber} is intentional, this run needs to be triggered against that PR.`
-      );
-    }
+  // told by where the push lands, since a local branch can have any name.
+  const event = ctx.payload.event;
+  const prs = prsPushedTo(params.repoState, pushDest);
+  const otherPr = prs[0];
+  if (event.is_pr === true && otherPr && !prs.some((pr) => pr === event.issue_number)) {
+    throw new Error(
+      `push blocked: '${branch}' would push to '${pushDest.remoteBranch}', the branch of PR #${otherPr}, ` +
+        `but this run is scoped to PR #${event.issue_number}. ` +
+        `if you landed your commit on the wrong branch, switch to this run's own branch and push that. ` +
+        `if the push to PR #${otherPr} is intentional, stop and report that this run needs to be triggered against that PR.`
+    );
   }
 
   // block default-branch pushes in restricted mode, and always on secondaries
   // (cross-repo write checkouts are PR-only — never a direct default-branch push).
-  const blockDefaultBranch = ctx.payload.push === "restricted" || params.access !== "primary";
+  const blockDefaultBranch = ctx.payload.push === "restricted" || access !== "primary";
   if (blockDefaultBranch && pushDest.remoteBranch === params.defaultBranch) {
-    const where = params.access === "primary" ? "" : ` of secondary repo '${pushDest.remoteName}'`;
+    const where = access === "primary" ? "" : ` of secondary repo '${pushDest.remoteName}'`;
     throw new Error(
       `Push blocked: cannot push directly to default branch '${pushDest.remoteBranch}'${where}. ` +
         `Create a feature branch and open a PR instead.`
@@ -310,17 +336,25 @@ async function runPrepushHook(ctx: ToolContext, retryTool: string): Promise<bool
 // - `transient`: network or upstream server hiccup (RPC failed mid-stream,
 //   HTTP 5xx, early EOF, reset, timeout, dns flake). push is idempotent so
 //   verbatim retry with backoff is safe.
-// - `unknown`: anything else (including auth/permission/protected-branch
-//   rejections). retrying these wastes time; surface to the caller.
+// - `refused`: GitHub took the push and said no (permission, protected branch,
+//   ruleset, workflow file). retrying these wastes time; surface to the caller.
+// - `unknown`: anything else, such as a refspec that matches no local branch.
 //
 // kept conservative: a misclassification of `unknown` -> `transient` would
 // cause two extra round-trips on a permanently-failing push, while the
 // reverse (true transient labeled `unknown`) just falls back to current
 // behavior. so we only mark as transient when the error string is
 // unambiguously a network/server-side fault, not a refusal.
-export type PushErrorKind = "concurrent-push" | "transient" | "transient-auth" | "unknown";
+export type PushErrorKind =
+  | "concurrent-push"
+  | "transient"
+  | "transient-auth"
+  | "refused"
+  | "unknown";
 
 const CONCURRENT_PUSH_PATTERNS = ["fetch first", "non-fast-forward", "cannot lock ref"] as const;
+
+const REFUSED_PATTERNS = ["[remote rejected]", "returned error: 403"] as const;
 
 // network/server-side faults — the token is fine, the wire blipped. retry the
 // same token with backoff.
@@ -344,13 +378,62 @@ const TRANSIENT_PATTERNS: RegExp[] = [
   /returned error: 5\d\d/i,
   /HTTP 429/,
   /returned error: 429/i,
+  // GitHub failing to write the ref, which git words like a refusal
+  /\[remote rejected\].*\((Internal Server Error|fatal error in commit_refs)\)/i,
 ];
 
 export function classifyPushError(msg: string): PushErrorKind {
   if (CONCURRENT_PUSH_PATTERNS.some((p) => msg.includes(p))) return "concurrent-push";
   if (TRANSIENT_AUTH_PATTERNS.some((p) => p.test(msg))) return "transient-auth";
   if (TRANSIENT_PATTERNS.some((p) => p.test(msg))) return "transient";
+  if (REFUSED_PATTERNS.some((p) => msg.includes(p))) return "refused";
   return "unknown";
+}
+
+/** whether a push holds merges, or other commits, that this run made. */
+function hasOwnCommits(params: {
+  kind: "--merges" | "--no-merges";
+  branch: string;
+  checkoutSha: string | undefined;
+  cwd: string;
+}): boolean {
+  const known = params.checkoutSha ? ["--remotes", params.checkoutSha] : ["--remotes"];
+  const args = ["rev-list", params.kind, "--max-count=1", params.branch, "--not", ...known];
+  return $("git", args, { cwd: params.cwd, log: false }).trim() !== "";
+}
+
+/** a merge redone without the workflow files GitHub refused would undo the base's changes to them. */
+function assertNoMergeAfterRefusal(ctx: ToolContext, hasMerge: () => boolean): void {
+  if (ctx.toolState.refusedPush?.left !== "no merges" || !hasMerge()) return;
+  throw new Error(
+    "push blocked: GitHub refused the workflow files in this push, and a merge that leaves them out would undo the other branch's changes to them. push your own commits without the merge, or stop and report it."
+  );
+}
+
+/**
+ * GitHub refused a push to the PR's branch: leave the run that branch, or nothing when no commit of
+ * its own could get through, and take back every other write to the PR (see assertNoRefusedPush).
+ */
+async function refuseOtherWrites(
+  ctx: ToolContext,
+  params: {
+    pushDest: PushDestination;
+    left: NonNullable<ToolContext["toolState"]["refusedPush"]>["left"];
+    reason: string;
+  }
+): Promise<Error> {
+  const branch = params.pushDest.remoteBranch;
+  // a second refusal never reopens merges
+  const left = ctx.toolState.refusedPush?.left === "no merges" ? "no merges" : params.left;
+  ctx.toolState.refusedPush = { url: params.pushDest.url, branch, left };
+  await ctx.closeGhWrites();
+  return new Error(
+    `${params.reason}\n\n` +
+      (left !== "nothing"
+        ? `correct or leave out what was refused${left === "no merges" ? ", any merge included," : ""} and push to '${branch}' again, or stop and report it. `
+        : `nothing else is left to push, so stop here: leave the pull request as it is and report how to resolve it. `) +
+      `this run can no longer open, close or retarget a pull request.`
+  );
 }
 
 // exponential backoff delays before retry attempts 2-6. attempt 1 is the
@@ -493,7 +576,9 @@ export function PushBranchTool(ctx: ToolContext) {
 
       // validate push destination matches expected URL
       const pushDest = validatePushDestination(repoState, branch, cwd);
-      assertPushTarget(ctx, { branch, pushDest, defaultBranch, access: rc.access });
+      assertPushTarget(ctx, { branch, pushDest, defaultBranch, repoState });
+      const own = { branch, checkoutSha: repoState.checkoutSha, cwd };
+      assertNoMergeAfterRefusal(ctx, () => hasOwnCommits({ kind: "--merges", ...own }));
 
       // use refspec when local and remote branch names differ
       const refspec =
@@ -550,14 +635,31 @@ export function PushBranchTool(ctx: ToolContext) {
               `4. retry push_branch`
           );
         }
+        const workflowRefused = msg.includes(".github/workflows/");
         // the git token has no `workflows` permission on such a run (resolveTokens)
-        if (isOutsideThread(ctx.payload.event) && msg.includes(".github/workflows/")) {
-          throw new Error(
-            `push rejected: #${ctx.payload.event.issue_number} was opened by someone without write access, so this run cannot add or change files under .github/workflows/. ` +
-              `drop the workflow change and push the rest; a maintainer can make it themselves or ask from a thread they opened.`
-          );
+        const reason =
+          workflowRefused && isOutsideThread(ctx.payload.event)
+            ? `push rejected: #${ctx.payload.event.issue_number} was opened by someone without write access, so this run cannot add or change files under .github/workflows/, by a merge of another branch included. ` +
+              `a maintainer can do that part themselves.`
+            : msg;
+        // GitHub takes a workflow file onto a repo only when another branch there already holds it.
+        // a PR from the fork's own default branch conflicts with that sync too
+        const syncHint =
+          workflowRefused &&
+          pushDest.remoteName !== "origin" &&
+          pushDest.remoteBranch !== defaultBranch
+            ? ` if those files came unchanged from the base branch, the fork's owner can click "Sync fork" on GitHub, after which a new run can push this.`
+            : "";
+        if (classifyPushError(msg) !== "refused" || !prsPushedTo(repoState, pushDest).length) {
+          throw new Error(workflowRefused ? `${reason}\n\nleave it out and push the rest.` : msg);
         }
-        throw err;
+        const left =
+          !workflowRefused || !hasOwnCommits({ kind: "--merges", ...own })
+            ? "anything"
+            : hasOwnCommits({ kind: "--no-merges", ...own })
+              ? "no merges"
+              : "nothing";
+        throw await refuseOtherWrites(ctx, { pushDest, left, reason: reason + syncHint });
       }
 
       const pushedSha = $("git", ["rev-parse", "HEAD"], { cwd, log: false }).trim();
@@ -676,11 +778,8 @@ export function CommitChangesTool(ctx: ToolContext) {
 
       // signed commits are a primary-repo concern: the tool operates on the
       // run's working directory and the base repo's branch.
-      const pushDest = validatePushDestination(
-        primaryRepoState(ctx.toolState),
-        branch,
-        process.cwd()
-      );
+      const repoState = primaryRepoState(ctx.toolState);
+      const pushDest = validatePushDestination(repoState, branch, process.cwd());
       if (!pushesToBaseRepo(ctx)) {
         throw new Error(
           `'${branch}' pushes to the fork '${pushDest.url}', where the app can't create signed commits. ` +
@@ -692,7 +791,7 @@ export function CommitChangesTool(ctx: ToolContext) {
         pushDest,
         defaultBranch: ctx.repo.defaultBranch,
         // commit_changes (signed commits) only ever targets the primary repo.
-        access: "primary",
+        repoState,
       });
 
       // run the hook before reading file content so formatter/codegen
@@ -709,6 +808,7 @@ export function CommitChangesTool(ctx: ToolContext) {
       } catch {
         // no merge in progress
       }
+      assertNoMergeAfterRefusal(ctx, () => mergeHead !== "");
 
       let changes = detectWorkingTreeChanges();
       if (params.files) {
@@ -734,6 +834,8 @@ export function CommitChangesTool(ctx: ToolContext) {
       }
       await assertApiCommittable(changes);
       const parents = mergeHead ? [head, mergeHead] : [head];
+      const mergedWorkflows =
+        mergeHead !== "" && changes.some((c) => c.path.startsWith(".github/workflows/"));
 
       const result = await createSignedCommit({
         token: ctx.gitToken,
@@ -743,6 +845,14 @@ export function CommitChangesTool(ctx: ToolContext) {
         message: params.message,
         parents,
         files: changes,
+      }).catch(async (error: unknown) => {
+        if (!(error instanceof CommitRefusedError)) throw error;
+        if (!prsPushedTo(repoState, pushDest).length) throw error;
+        throw await refuseOtherWrites(ctx, {
+          pushDest,
+          left: mergedWorkflows ? "no merges" : "anything",
+          reason: error.message,
+        });
       });
 
       // resync the local clone: fetch the new commit, advance the local
@@ -1295,6 +1405,7 @@ export function DeleteBranchTool(ctx: ToolContext) {
         );
       }
       assertWritableMode(ctx, "delete_branch");
+      assertNoRefusedPush(ctx, "delete a branch");
 
       // delete_branch is already gated on push: enabled, but also block the
       // refs/heads/... and symbolic-ref forms so this tool can't be tricked
@@ -1352,6 +1463,7 @@ export function PushTagsTool(ctx: ToolContext) {
         );
       }
       assertWritableMode(ctx, "push_tags");
+      assertNoRefusedPush(ctx, "push a tag");
 
       validateTagName(params.tag);
       const pushArgs = [...(params.force ? ["-f"] : []), "origin", `refs/tags/${params.tag}`];

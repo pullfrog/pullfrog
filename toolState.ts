@@ -26,6 +26,9 @@ export type StoredPushDest = {
   localBranch: string;
 };
 
+/** where a pull request's head lives, on the base repo or a fork. */
+export type PrBranch = { url: string; branch: string };
+
 /**
  * Valid inline-comment anchor lines per side at a particular checkout SHA.
  * Lives here (not in `mcp/review.ts`) so `ToolState` — which caches
@@ -62,6 +65,9 @@ export interface RepoToolState {
   // push destination set by checkout_pr - used as primary source in push_branch
   // because git config reads can fail in certain environments
   pushDest?: StoredPushDest;
+  // the branch of every PR checked out this run, by PR number: a run scoped to one PR never
+  // pushes to another's, and a refused push is told apart from one to a branch of its own
+  prBranches?: Map<number, PrBranch>;
   // HEAD identity captured by configureRepoGit at run start. load-bearing for the
   // checkout_pr initial-branch invariant: the only sanctioned HEAD positions
   // when calling checkout_pr are the run-entry HEAD or the target `pr-N`.
@@ -156,6 +162,9 @@ export interface ToolState {
   // while this is 0 and skips it once non-zero; never decremented within
   // a run.
   prepushFailureCount: number;
+  // the PR branch GitHub refused a push to, and what the run may still push there.
+  // see refuseOtherWrites in mcp/git.ts.
+  refusedPush?: PrBranch & { left: "anything" | "no merges" | "nothing" };
   // consecutive create_pull_request_review calls this session that posted
   // nothing (empty payload). bounded by MAX_CONSECUTIVE_NOOP_SUBMISSIONS so a
   // model that cannot serialize `body` fails loudly instead of looping until it

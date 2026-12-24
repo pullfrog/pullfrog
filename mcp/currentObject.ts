@@ -75,6 +75,19 @@ export function assertNotReaderRun(ctx: ToolContext, action: string): void {
   );
 }
 
+/**
+ * After GitHub refused a push to the PR's branch, the run corrects that push or reports it. One run
+ * retargeted, closed and duplicated the PR instead (pullfrog/pullfrog#156), so every write that
+ * changes a PR some other way checks here; `gh` loses its write token in the same step.
+ */
+export function assertNoRefusedPush(ctx: ToolContext, action: string): void {
+  const refused = ctx.toolState.refusedPush;
+  if (!refused) return;
+  throw new Error(
+    `GitHub refused this run's push to '${refused.branch}', so it cannot ${action}. leave the pull request as it is and report the refusal.`
+  );
+}
+
 export const CloseCurrent = type({
   state_reason: type
     .enumerated("completed", "not_planned", "duplicate")
@@ -93,6 +106,7 @@ export function CloseCurrentTool(ctx: ToolContext) {
       "Comment first to explain the decision — closing alone is opaque to the author.",
     parameters: CloseCurrent,
     execute: execute(async (params) => {
+      assertNoRefusedPush(ctx, "close it");
       const target = await resolveCurrentObject(ctx);
 
       const result = target.isPr
@@ -129,6 +143,7 @@ export function ReopenCurrentTool(ctx: ToolContext) {
     mutates: true,
     description: "Reopen the issue or pull request this run was triggered on.",
     execute: execute(async () => {
+      assertNoRefusedPush(ctx, "reopen it");
       const target = await resolveCurrentObject(ctx);
 
       const result = target.isPr

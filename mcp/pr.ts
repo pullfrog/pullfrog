@@ -4,7 +4,7 @@ import { log } from "../utils/cli.ts";
 import { fixDoubleEscapedString } from "../utils/fixDoubleEscapedString.ts";
 import { patchWorkflowRunFields } from "../utils/patchWorkflowRunFields.ts";
 import { $ } from "../utils/shell.ts";
-import { assertNotReaderRun, assertOwnTarget } from "./currentObject.ts";
+import { assertNoRefusedPush, assertNotReaderRun, assertOwnTarget } from "./currentObject.ts";
 import { resolveRepoCtx } from "./resolveRepoCtx.ts";
 import type { ToolContext } from "./server.ts";
 import { execute, tool } from "./shared.ts";
@@ -80,6 +80,7 @@ export function CreatePullRequestTool(ctx: ToolContext) {
     parameters: PullRequest,
     execute: execute(async (params) => {
       assertNotReaderRun(ctx, "open a pull request");
+      assertNoRefusedPush(ctx, "open a pull request");
       const rc = resolveRepoCtx(ctx, params.repo);
       if (rc.access === "read") {
         throw new Error(

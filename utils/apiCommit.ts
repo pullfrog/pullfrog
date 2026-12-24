@@ -60,8 +60,14 @@ async function gh(params: {
   return { status: response.status, json };
 }
 
+/** GitHub said no to the commit itself, by permission or by a rule on the branch. */
+export class CommitRefusedError extends Error {}
+
 function ghError(method: string, path: string, result: { status: number; json: unknown }): Error {
-  return new Error(`${method} ${path} failed (${result.status}): ${JSON.stringify(result.json)}`);
+  const message = `${method} ${path} failed (${result.status}): ${JSON.stringify(result.json)}`;
+  // GitHub answers a rate limit with a 403 too
+  const refused = result.status === 422 || (result.status === 403 && !/rate limit/i.test(message));
+  return refused ? new CommitRefusedError(message) : new Error(message);
 }
 
 function isRetryable(status: number): boolean {

@@ -78,6 +78,9 @@ export type TokenRef = {
   // user's own repo role. undefined below the mirror threshold (read/none),
   // which is what withholds the tool entirely. see roleMirror.ts.
   ghToken?: string | undefined;
+  // takes the write scope back mid-run: revokes ghToken, which the agent may have printed, and
+  // leaves `gh` on the read-only shellToken. an external GH_TOKEN is only withheld, never revoked.
+  closeGhWrites: () => Promise<void>;
   // what ghToken was minted with, so tool descriptions name the scope the token holds.
   ghPermissions?: GitHubAppPermissions | undefined;
   // read-only credential for `gh` inside the shell. undefined when the run has
@@ -157,14 +160,21 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
 
     log.info("» using external GH_TOKEN for both git and MCP");
 
+    // the scope is the user's to choose here, but the role threshold still
+    // decides whether the agent gets a CLI credential at all.
+    let externalGhToken = ghPermissions ? externalToken : undefined;
+
     return {
       gitToken: externalToken,
       mcpToken: externalToken,
       // external token is whatever scope the user granted — reuse for reads too.
       readToken: params.xrepo ? externalToken : undefined,
-      // the scope is the user's to choose here, but the role threshold still
-      // decides whether the agent gets a CLI credential at all.
-      ghToken: ghPermissions ? externalToken : undefined,
+      get ghToken() {
+        return externalGhToken;
+      },
+      async closeGhWrites() {
+        externalGhToken = undefined;
+      },
       ghPermissions,
       async [Symbol.asyncDispose]() {
         mcpTokenValue = undefined;
@@ -369,6 +379,14 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
     );
   };
 
+  const closeGhWrites = async () => {
+    const stale = ghToken;
+    if (!stale || stale === shellToken) return;
+    ghToken = shellToken;
+    await revokeGitHubInstallationToken(stale);
+    log.info("» revoked the gh token; gh is read-only for the rest of the run");
+  };
+
   let disposingRef: PromiseWithResolvers<void> | undefined;
 
   const dispose = async () => {
@@ -399,7 +417,10 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
     },
     mcpToken,
     readToken,
-    ghToken,
+    get ghToken() {
+      return ghToken;
+    },
+    closeGhWrites,
     ghPermissions,
     shellToken,
     shellPermissions,

@@ -137,7 +137,7 @@ describe("classifyPushError", () => {
     });
   });
 
-  describe("unknown", () => {
+  describe("refused", () => {
     it("does NOT classify auth/403 as transient", () => {
       // permission denied is permanent within a run — retrying just wastes
       // time. must NOT match the HTTP-5xx regex.
@@ -146,7 +146,7 @@ describe("classifyPushError", () => {
           "remote: Permission to o/r.git denied to bot.\n" +
             "fatal: unable to access 'https://github.com/o/r.git/': The requested URL returned error: 403"
         )
-      ).toBe("unknown");
+      ).toBe("refused");
     });
 
     it("does NOT classify protected-branch rejection as concurrent-push", () => {
@@ -154,9 +154,11 @@ describe("classifyPushError", () => {
         classifyPushError(
           " ! [remote rejected] main -> main (push declined due to repository rule violations)"
         )
-      ).toBe("unknown");
+      ).toBe("refused");
     });
+  });
 
+  describe("unknown", () => {
     it("does NOT classify 404 as transient", () => {
       expect(
         classifyPushError(

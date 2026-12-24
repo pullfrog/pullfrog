@@ -812,7 +812,11 @@ export async function main(): Promise<MainResult> {
       },
       refreshGitToken: tokenRef.refreshGitToken,
       readToken: tokenRef.readToken,
-      ghToken: tokenRef.ghToken,
+      // live getter: closeGhWrites swaps it mid-run
+      get ghToken() {
+        return tokenRef.ghToken;
+      },
+      closeGhWrites: tokenRef.closeGhWrites,
       ghPermissions: tokenRef.ghPermissions,
       shellToken: tokenRef.shellToken,
       shellPermissions: tokenRef.shellPermissions,

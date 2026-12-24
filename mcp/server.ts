@@ -79,6 +79,8 @@ export interface ToolContext {
   // the tool. unlike the MCP token this one IS reachable by the agent — `gh`
   // can print it — so its scope is the whole boundary. see roleMirror.ts.
   ghToken: string | undefined;
+  // see TokenRef.closeGhWrites
+  closeGhWrites: () => Promise<void>;
   ghPermissions: GitHubAppPermissions | undefined;
   // read-only credential `gh` gets inside the shell tool. reachable by the
   // agent like ghToken, so read-only scope is its boundary. see shellTokenPermissions.
