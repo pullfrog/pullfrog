@@ -143,26 +143,41 @@ export function openAICompatibleProvider(
   };
 }
 
+/** what a strict endpoint can refuse in a request, and the id suffix of the model without it */
+const REFUSED_SUFFIX = { reasoning: "~no-reasoning-replay", images: "~text-only" };
+export type Refused = keyof typeof REFUSED_SUFFIX;
+
+export function openAICompatibleTwinID(modelID: string, dropped: Set<Refused>): string {
+  const suffixes = (["reasoning", "images"] as const).filter((refused) => dropped.has(refused));
+  return modelID + suffixes.map((refused) => REFUSED_SUFFIX[refused]).join("");
+}
+
 /**
- * V2 replays an empty `reasoning_content` on every earlier assistant message of a model whose id
- * names DeepSeek, which DeepSeek's own API requires and an endpoint that forbids unknown fields
- * refuses (#1929). This twin of the run's model turns that guess off for the session to switch to
- * on such a refusal. It is native V2 config because the V1 shape cannot carry `compatibility`.
+ * Copies of the run's model that leave out what a strict endpoint refuses, for the session to switch
+ * to on that refusal. They are native V2 config because the V1 shape cannot carry `compatibility`.
+ * - `reasoning`: the empty `reasoning_content` V2 replays on every earlier assistant message of a
+ *   model whose id names DeepSeek, which DeepSeek's own API requires (#1929).
+ * - `images`: V2 assumes a config model reads them. For a text-only one it replaces every image in
+ *   the session with a note, the refused one included (#1899).
  */
-export function openAICompatibleReasoningTwin(model: string | undefined) {
+export function openAICompatibleTwins(model: string | undefined) {
   const prefix = `${OPENAI_COMPATIBLE_PROVIDER}/`;
   if (!model?.startsWith(prefix)) return undefined;
   const modelID = model.slice(prefix.length);
-  const id = `${modelID}~no-reasoning-replay`;
   const modalities = openAICompatibleModalities(undefined);
-  const twin = {
-    modelID,
-    name: modelID,
-    limit: openAICompatibleLimit(undefined),
-    capabilities: modalities && { input: modalities.input, output: modalities.output },
-    compatibility: { requireReasoning: false },
-  };
-  return { id, providers: { [OPENAI_COMPATIBLE_PROVIDER]: { models: { [id]: twin } } } };
+  const drops: Refused[][] = [["reasoning"], ["images"], ["reasoning", "images"]];
+  const models = drops.map((refused) => {
+    const dropped = new Set(refused);
+    const twin = {
+      modelID,
+      name: modelID,
+      limit: openAICompatibleLimit(undefined),
+      capabilities: dropped.has("images") ? { input: ["text"], output: ["text"] } : modalities,
+      compatibility: dropped.has("reasoning") ? { requireReasoning: false } : undefined,
+    };
+    return [openAICompatibleTwinID(modelID, dropped), twin] as const;
+  });
+  return { [OPENAI_COMPATIBLE_PROVIDER]: { models: Object.fromEntries(models) } };
 }
 
 /**

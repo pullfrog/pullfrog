@@ -61,7 +61,7 @@ import {
   stallError,
   withServerStderr,
 } from "./opencodeSession.ts";
-import { openAICompatibleReasoningTwin } from "./opencodeShared.ts";
+import { openAICompatibleTwinID, openAICompatibleTwins, type Refused } from "./opencodeShared.ts";
 import type { AgentResult, AgentUsage } from "./shared.ts";
 
 export const opencode2: OpencodeDriver = {
@@ -74,7 +74,7 @@ export const opencode2: OpencodeDriver = {
       JSON.stringify({
         websearch: defaultWebSearch(params.config.model),
         // a layer of its own: V2 lets one document define a provider wholesale, and this only adds to it
-        providers: openAICompatibleReasoningTwin(params.config.model)?.providers,
+        providers: openAICompatibleTwins(params.config.model),
       })
     );
     return {
@@ -179,7 +179,7 @@ async function open(launch: OpencodeLaunch): Promise<OpencodeSession> {
   });
   log.info(`» opencode session: ${session.id}`);
   let current = model;
-  const twin = openAICompatibleReasoningTwin(launch.model);
+  const dropped = new Set<Refused>();
 
   const ctx: RunnerContext = {
     ...createRunState(launch, session.id),
@@ -225,9 +225,11 @@ async function open(launch: OpencodeLaunch): Promise<OpencodeSession> {
       await client.session.switchModel({ sessionID: session.id, model: current });
       return true;
     },
-    dropReasoningReplay: async () => {
-      if (!current || !twin || current.id === twin.id) return false;
-      current = { ...current, id: twin.id };
+    dropRefused: async (refused) => {
+      if (!model || !current || !openAICompatibleTwins(launch.model)) return false;
+      if (dropped.has(refused)) return false;
+      dropped.add(refused);
+      current = { ...current, id: openAICompatibleTwinID(model.id, dropped) };
       await client.session.switchModel({ sessionID: session.id, model: current });
       return true;
     },

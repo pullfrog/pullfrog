@@ -324,6 +324,17 @@ export function isReasoningReplayRefusal(text: string): boolean {
   );
 }
 
+/**
+ * a text-only model refusing the image it was sent: "received unsupported content type 'image_url'",
+ * "messages.content.type is invalid, allowed values: ['text']" (#1899), vLLM's "is not a multimodal
+ * model" and "At most 0 image(s)", llama.cpp's "image input is not supported".
+ */
+export function isImageRefusal(text: string): boolean {
+  return /\bimage_url\b|\bimage input\b|not a multimodal model|only supports? text|allowed values: \['text'\]|at most 0 image/i.test(
+    text
+  );
+}
+
 /** the model a ChatGPT account's plan doesn't include, when OpenAI refused the run over it (#1763). */
 export function chatgptPlanRefusal(text: string): string | undefined {
   return /The '([^']+)' model is not supported when using Codex with a ChatGPT account/.exec(

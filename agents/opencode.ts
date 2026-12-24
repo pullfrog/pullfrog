@@ -78,6 +78,7 @@ import { openCodeHomeEnv, syncOpenCodeCredentials } from "../utils/openCodeModel
 import {
   findProviderErrorMatch,
   isEffortRefusal,
+  isImageRefusal,
   isReasoningReplayRefusal,
 } from "../utils/providerErrors.ts";
 import { resolveRunEffort } from "../utils/runEffort.ts";
@@ -257,8 +258,8 @@ const PROXY_KEY_RETRY_DELAYS_MS = [15_000, 30_000];
 /** re-runs a first turn the provider refused before the model said anything. */
 const NO_OUTPUT_RETRY_PROMPT =
   "Your previous attempt failed before the model could respond. Start on the task above now.";
-/** re-runs a first turn whose follow-up request the provider refused after the model acted. */
-const REFUSED_REPLAY_RETRY_PROMPT =
+/** continues a turn whose later request the provider refused after the model acted. */
+const REFUSED_REQUEST_RETRY_PROMPT =
   "The provider refused your previous request. Continue the task above from where you left off.";
 
 /**
@@ -853,14 +854,23 @@ async function runTurns(ctx: AgentRunContext, session: OpencodeSession): Promise
     return standDownIfRecovered({ ...salvaged, usage });
   };
 
-  /** re-prompt a failed first turn. a turn refused after the model acted (#1929) spent tokens too. */
+  /** re-prompt a failed turn. a turn refused after the model acted (#1929) spent tokens too. */
   const retryTurn = async (failed: AgentResult, prompt: string): Promise<AgentResult> => {
-    const next = await runTurn(prompt);
+    const next = await runReadableTurn(prompt);
     return { ...next, usage: mergeAgentUsage(failed.usage, next.usage) };
   };
 
+  /** V2 assumes a custom endpoint's model reads images, and a text-only one refuses the whole turn (#1899) */
+  const runReadableTurn = async (prompt: string): Promise<AgentResult> => {
+    const result = await runTurn(prompt);
+    if (result.success || !isImageRefusal(result.error ?? "")) return result;
+    if (!(await session.dropRefused("images"))) return result;
+    log.info("» the endpoint refused an image — continuing without images");
+    return retryTurn(result, REFUSED_REQUEST_RETRY_PROMPT);
+  };
+
   try {
-    let initial = await runTurn(ctx.instructions.full);
+    let initial = await runReadableTurn(ctx.instructions.full);
     // a ladder opencode declares for a model we don't catalog is its guess, and the endpoint's may differ (#1916)
     if (
       !initial.success &&
@@ -875,10 +885,10 @@ async function runTurns(ctx: AgentRunContext, session: OpencodeSession): Promise
     if (
       !initial.success &&
       isReasoningReplayRefusal(initial.error ?? "") &&
-      (await session.dropReasoningReplay())
+      (await session.dropRefused("reasoning"))
     ) {
       log.info("» the endpoint refused the empty reasoning field — retrying without it");
-      initial = await retryTurn(initial, REFUSED_REPLAY_RETRY_PROMPT);
+      initial = await retryTurn(initial, REFUSED_REQUEST_RETRY_PROMPT);
     }
     for (const delayMs of PROXY_KEY_RETRY_DELAYS_MS) {
       const refused =
@@ -899,7 +909,7 @@ async function runTurns(ctx: AgentRunContext, session: OpencodeSession): Promise
       ctx,
       initialResult: initial,
       initialUsage: initial.usage,
-      resume: async (c) => runTurn(c.prompt),
+      resume: async (c) => runReadableTurn(c.prompt),
     });
 
     // gate the todo-tracker flush on the post-run loop's final verdict

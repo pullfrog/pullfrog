@@ -12,7 +12,7 @@ import { shellCallOutput } from "../mcp/shell.ts";
 import type { AgentDiagnostic } from "../utils/agentHangReport.ts";
 import { formatJsonValue, log } from "../utils/cli.ts";
 import { type RunEffort, resolveRunEffort } from "../utils/runEffort.ts";
-import type { OpenCodeConfig } from "./opencodeShared.ts";
+import type { OpenCodeConfig, Refused } from "./opencodeShared.ts";
 import {
   formatWithLabel,
   ORCHESTRATOR_LABEL,
@@ -87,8 +87,8 @@ export interface OpencodeSession {
   note: (text: string) => Promise<void>;
   /** stop sending an effort opencode declared for a model we don't catalog. false when none was sent. */
   dropDeclaredEffort: () => Promise<boolean>;
-  /** stop replaying the empty reasoning field V2 guesses for a DeepSeek id. false when it can't. */
-  dropReasoningReplay: () => Promise<boolean>;
+  /** stop sending something the run's custom endpoint refused. false when it can't, or already did. */
+  dropRefused: (refused: Refused) => Promise<boolean>;
   /** stop the event stream. the caller closes the server. */
   close: () => Promise<void>;
 }

@@ -173,7 +173,7 @@ async function open(launch: OpencodeLaunch) {
       return true;
     },
     // V1's empty-reasoning rule for DeepSeek ids has no config switch (#1929).
-    dropReasoningReplay: async () => false,
+    dropRefused: async () => false,
     close: async () => {
       eventsController.abort();
       await eventLoopPromise;
