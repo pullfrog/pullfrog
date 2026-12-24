@@ -18,7 +18,7 @@ export const MAX_POST_RUN_RETRIES = 3;
 
 export function buildCommitPrompt(status: string): string {
   return [
-    `UNCOMMITTED CHANGES — the working tree is dirty. push all changes to a pull request (new or existing). \`git status\` must be clean before you finish.`,
+    `UNCOMMITTED CHANGES — the working tree is dirty. push the changes your task called for to a pull request (new or existing), and discard whatever an install, build or test run left behind. \`git status\` must be clean before you finish.`,
     "",
     "```",
     status,

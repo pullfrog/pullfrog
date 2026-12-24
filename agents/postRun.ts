@@ -312,8 +312,10 @@ export async function collectPostRunIssues(
   const status = getGitStatus();
   const mode = ctx.toolState.selectedMode;
   if (status) {
-    if (mode && NON_COMMITTING_MODES.has(mode)) {
-      log.info(`» dirty-tree gate suppressed: mode \`${mode}\` does not commit`);
+    // Enrich answers an issue, so it owes no commit either. it stays out of the set, which also
+    // refuses pushes: a repo's own Enrich instructions may ask for a change.
+    if (mode && (mode === "Enrich" || NON_COMMITTING_MODES.has(mode))) {
+      log.info(`» dirty-tree gate suppressed: mode \`${mode}\` need not commit`);
     } else {
       issues.dirtyTree = status;
     }
