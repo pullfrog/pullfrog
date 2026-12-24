@@ -1228,6 +1228,7 @@ export async function main(): Promise<MainResult> {
       credential: toolState.credential,
       trial: toolState.modelClamped?.reason === "trial",
       skippedLimit: toolState.skippedLimit,
+      limitResetAt: toolState.limitResetAt,
       modelsCatalogFailure: getModelsCatalogFailure(),
     });
     await writeRunErrorOutputs({ rendered, toolState });

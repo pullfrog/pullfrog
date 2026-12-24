@@ -109,6 +109,7 @@ export async function finalizeSuccessRun(input: {
         credential: input.toolState.credential,
         trial: input.toolState.modelClamped?.reason === "trial",
         skippedLimit: input.toolState.skippedLimit,
+        limitResetAt: input.toolState.limitResetAt,
       })
     : null;
 

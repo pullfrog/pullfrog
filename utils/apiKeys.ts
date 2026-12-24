@@ -988,9 +988,11 @@ export function subscriptionLimits(refused: RefusedCredential[]) {
 
 /** ", which resets at **…**", or nothing when the provider doesn't say. */
 export function resetClause(resetAt: Date | undefined) {
-  return resetAt
-    ? `, which resets at **${resetAt.toISOString().slice(0, 16).replace("T", " ")} UTC**`
-    : "";
+  return resetAt ? `, which resets at ${formatReset(resetAt)}` : "";
+}
+
+export function formatReset(resetAt: Date) {
+  return `**${resetAt.toISOString().slice(0, 16).replace("T", " ")} UTC**`;
 }
 
 /** the pool's refusal with the verdicts it rendered, so the run can tell an exhausted subscription from a dead key. */

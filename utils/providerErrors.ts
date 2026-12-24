@@ -33,6 +33,12 @@ const statusKey = `\\b(?:status[_ ]?code|http[_ ]?status|status)["']?\\s*[:=]\\s
 const ANTHROPIC_SPEND_CAP_PATTERN =
   /reached your specified API usage limits\.?(?:\s*You will regain access on ([^"\n]+?)\.)?/i;
 
+/**
+ * OpenCode Console's spend budget, set on a workspace or on one model. The code sits in the body V2
+ * quotes, whose lead sentence changes with what the budget covers; V1 shows only the sentence (#1958).
+ */
+export const OPENCODE_BUDGET_PATTERN = /\bBudgetLimitError\b|\bSpend limit exhausted\b/i;
+
 export function findAnthropicSpendCap(text: string): { regainAt: string | null } | null {
   const match = ANTHROPIC_SPEND_CAP_PATTERN.exec(text);
   if (!match) return null;
@@ -101,6 +107,7 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   // opencode's every resetting cap says it the same way since (Go, workspace budget, ChatGPT sharing):
   // `OpenCode Go usage limit reached (monthly, resets in 4h 34m)` (#1759). the free tier is below.
   { regex: /(?<!free )usage limit reached/i, label: PROVIDER_USAGE_LIMIT_LABEL },
+  { regex: OPENCODE_BUDGET_PATTERN, label: PROVIDER_USAGE_LIMIT_LABEL },
   // Zen's free tier, before and after #1759: `Free usage limit reached. Connect a provider or …`.
   {
     regex: /Free usage (?:exceeded, subscribe to Go|limit reached\. Connect a provider)/i,

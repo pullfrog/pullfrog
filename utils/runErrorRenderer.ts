@@ -70,6 +70,7 @@ import {
   CREDENTIAL_POOL_REFUSED_MARKER,
   CREDENTIAL_REJECTED_MARKER,
   formatApiKeyErrorSummary,
+  formatReset,
   isApiKeyAuthError,
   isByokSetupError,
   isClaudeSessionLimitError,
@@ -99,6 +100,7 @@ import {
   isProviderUsageLimit,
   isRouterKeylimitExhaustedError,
   isTransientUpstreamError,
+  OPENCODE_BUDGET_PATTERN,
   PROVIDER_USAGE_LIMIT_LABEL,
 } from "./providerErrors.ts";
 import { subscriptionFor } from "./subscriptionCredentials.ts";
@@ -124,6 +126,8 @@ type RenderRunErrorInput = {
   trial?: boolean | undefined;
   /** the subscription out of quota, soonest to reset, that the credential pool passed over for the one it activated. */
   skippedLimit?: SubscriptionLimit | undefined;
+  /** when the usage limit the run hit resets, if the harness read a time rather than prose. */
+  limitResetAt?: Date | undefined;
   /** why opencode's live model catalog could not be downloaded, leaving it on its build-time snapshot. */
   modelsCatalogFailure?: string | undefined;
 };
@@ -344,15 +348,19 @@ function formatProviderUsageLimit(ctx: RenderContext): string {
   // and since #1759: `usage limit reached (monthly, resets in 4h 34m)`.
   // a relay's capped plan names a time in its own clock: `Your limit will reset at 2026-12-13 03:18:49` (#1842).
   const reset = /(?:will reset|resets) (in|at) ([^.()]+)/i.exec(ctx.errorMessage);
-  const said = tryAgainAt
-    ? `to try again at ${tryAgainAt}`
-    : reset && `it resets ${reset[1]} ${reset[2]?.trim()}`;
+  const said = ctx.limitResetAt
+    ? `it resets at ${formatReset(ctx.limitResetAt)}`
+    : tryAgainAt
+      ? `to try again at ${tryAgainAt}`
+      : reset && `it resets ${reset[1]} ${reset[2]?.trim()}`;
   const resets = said ? `${ctx.account.name ?? "The provider"} says ${said}. ` : "";
   return renderFailure({
     headline: `Your ${ctx.account.phrase} has hit its usage limit.`,
-    detail: ctx.account.subscription
-      ? `${resets}It resets on its own, so re-trigger after that, or connect an API key, which Pullfrog falls back to automatically.`
-      : `${resets}Raise the limit with the provider, or re-trigger once it resets.`,
+    // a budget is one the workspace set for itself, so raising it is the fix even on a subscription
+    detail:
+      ctx.account.subscription && !OPENCODE_BUDGET_PATTERN.test(ctx.errorMessage)
+        ? `${resets}It resets on its own, so re-trigger after that, or connect an API key, which Pullfrog falls back to automatically.`
+        : `${resets}Raise the limit with the provider, or re-trigger once it resets.`,
     details: providerResponse(ctx),
     links: [providerLink(ctx.repo.owner), pickModelLink(ctx.repo)],
   });

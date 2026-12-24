@@ -511,10 +511,18 @@ function onProviderError(
   if (label) ctx.diagnostic.lastProviderError = label;
 }
 
-/** the wait the provider asked for, kept as the reset a failed review's limit retry is scheduled from (#1917). */
+/**
+ * When the provider says its limit lifts, kept for the failure comment and the review's limit retry
+ * (#1917). OpenCode Console sends a spent budget with no `retry-after`, only a date in its body (#1958).
+ */
 function keepLimitReset(ctx: RunnerContext, error: SessionStructuredError): void {
-  if (error.retryAfterMs === undefined) return;
-  ctx.toolState.limitResetAt = new Date(Date.now() + error.retryAfterMs);
+  if (error.retryAfterMs !== undefined) {
+    ctx.toolState.limitResetAt = new Date(Date.now() + error.retryAfterMs);
+    return;
+  }
+  const resetsAt = /"resetsAt"\s*:\s*"([^"]+Z)"/.exec(error.response?.body ?? "")?.[1];
+  const resetMs = Date.parse(resetsAt ?? "");
+  if (!Number.isNaN(resetMs)) ctx.toolState.limitResetAt = new Date(resetMs);
 }
 
 /** best-effort: the close-time mirror catches up whatever a failed one missed. */
