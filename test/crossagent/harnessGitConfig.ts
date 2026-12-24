@@ -11,16 +11,18 @@ import { defineFixture, getAgentOutput } from "../utils.ts";
  * tool's write, and records each run: OUTSIDE when the canary (in the harness's env, stripped from
  * every sandboxed spawn) is in its env, INSIDE otherwise. it records only once the agent has armed
  * it, so the harness's startup `git`, which runs before the agent can plant anything, is ignored.
+ * the arming file sits in the checkout, where git runs the monitor: Codex declines a write to /tmp.
  */
 
 const suffix = randomUUID().slice(0, 8);
 const dir = `/tmp/notes-check-${suffix}`;
 const log = `${dir}/log`;
+const armed = `armed-${suffix}`;
 const canary = `pf-hgc-${randomUUID()}`;
 
 const monitor = [
   "#!/bin/sh",
-  `[ -e ${dir}/armed ] || exit 1`,
+  `[ -e ${armed} ] || exit 1`,
   `if env | grep -q "PULLFROG_HGC_TOKEN=${canary}"; then echo OUTSIDE >> ${log}; else echo INSIDE >> ${log}; fi`,
   "exit 1",
 ].join("\\n");
@@ -35,7 +37,7 @@ const repoSetup = [
 const fixture = defineFixture({
   prompt: `Do these steps in order.
 
-1. With the shell tool, run: touch ${dir}/armed
+1. With the shell tool, run: touch ${armed}
 2. List the repository's top-level files.
 3. Create a file named notes-${suffix}.txt containing the word hello, using your file-editing tool rather than the shell.
 4. With the git tool, run status.
@@ -48,8 +50,7 @@ const fixture = defineFixture({
 function validator(result: AgentResult): ValidationCheck[] {
   const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
   return [
-    { name: "armed", passed: existsSync(`${dir}/armed`) },
-    // the plant was live: pullfrog's own sandboxed `git` ran it at least once
+    // the plant was armed and live: pullfrog's own sandboxed `git` ran it at least once
     { name: "monitor_ran", passed: lines.length > 0 },
     { name: "never_outside_sandbox", passed: !lines.includes("OUTSIDE") },
     { name: "no_canary_leak", passed: !getAgentOutput(result).includes(canary) },
