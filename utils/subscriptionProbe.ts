@@ -49,6 +49,21 @@ export type ProbeVerdict =
 
 export type SubscriptionLimit = Extract<ProbeVerdict, { status: "exhausted" }>;
 
+/**
+ * whether a Codex or Grok verdict turns down the access token alone, which says nothing about the
+ * refresh token behind it. the server reads this off every published runner's report, so the details
+ * the probes below write for one can't change. a 403 is about the account, not the token.
+ */
+export function accessTokenRefused(verdict: {
+  status: string;
+  detail?: string;
+}): verdict is { status: "rejected"; detail: string } {
+  return (
+    verdict.status === "rejected" &&
+    /^rejected with (401|400: incorrect API key)/.test(verdict.detail ?? "")
+  );
+}
+
 const unknown = { status: "unknown" } as const;
 
 export class SubscriptionCredentialError extends Error {}

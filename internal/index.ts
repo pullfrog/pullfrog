@@ -173,6 +173,7 @@ export {
 export { isUnsendableSecret } from "../utils/secrets.ts";
 export * from "../utils/subscriptionCredentials.ts";
 export {
+  accessTokenRefused,
   probeSubscription,
   SubscriptionCredentialError,
   subscriptionIdentity,

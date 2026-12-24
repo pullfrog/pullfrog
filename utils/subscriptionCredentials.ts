@@ -69,6 +69,9 @@ export const selectedCredentialSchema = z.object({
   receipt: z.string(),
 });
 
+/** the answer to a run's report on a credential. a server older than the field sends none. */
+export const credentialReportReplySchema = z.object({ refreshed: z.boolean() });
+
 /** ChatGPT plan ids whose name is not the id read aloud. OpenAI sells `prolite` and `pro` both as Pro. */
 const PLAN_NAMES: Record<string, string> = {
   prolite: "Pro",

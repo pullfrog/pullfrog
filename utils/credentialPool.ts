@@ -34,6 +34,7 @@ import { maskSecret, saveSecretState } from "./secretCommands.ts";
 import {
   type CredentialAccess,
   type CredentialCandidate,
+  credentialReportReplySchema,
   poolCredentialNames,
   selectedCredentialSchema,
   subscriptionNameSchema,
@@ -42,6 +43,8 @@ import { type ProbeVerdict, probeInference, probeSubscription } from "./subscrip
 
 const receipts: Record<string, string> = {};
 const workflowCredentials: Record<string, string> = {};
+/** the credential the run pays with, once selection has picked one. */
+let activated: string | undefined;
 
 function saveReceipts() {
   for (const receipt of Object.values(receipts)) maskSecret(receipt);
@@ -196,17 +199,20 @@ export async function selectConfiguredCredential(input: {
   const refused: RefusedCredential[] = [];
   for (const option of options) {
     const selected = option.candidate
-      ? await select({ access, candidate: option.candidate })
-      : { name: option.name, value: workflowCredentials[option.name], receipt: undefined };
+      ? await loadStored({ access, candidate: option.candidate, model })
+      : await probed({
+          name: option.name,
+          value: workflowCredentials[option.name],
+          receipt: undefined,
+          model,
+        });
     if (!selected) continue;
     const from = option.candidate ? `${option.candidate.source} scope` : "the workflow";
-    // a value no header can carry would throw out of the probe and lose every verdict before it (#1621)
-    const value = sanitizeSecret(option.name, selected.value);
-    const verdict = value ? await probe({ ...selected, value, model }) : UNSENDABLE;
-    if (selected.receipt) await reportVerdict({ receipt: selected.receipt, verdict });
+    const verdict = selected.verdict;
     if (usable(verdict)) {
+      if (selected.receipt) await reportVerdict({ receipt: selected.receipt, verdict });
       input.toolState.skippedLimit = subscriptionLimits(refused)[0];
-      activate({ names, ...selected, model });
+      activate({ names, ...selected });
       if (option.candidate) log.info(`» selected ${option.name} from ${from} (${verdict.status})`);
       return true;
     }
@@ -214,7 +220,7 @@ export async function selectConfiguredCredential(input: {
       name: option.name,
       source: option.candidate?.source ?? "workflow",
       verdict,
-      unsendable: !value,
+      unsendable: !selected.value,
     });
     log.info(`» ${option.name} from ${from} is ${verdict.status}; trying the next credential`);
   }
@@ -232,15 +238,63 @@ const UNSENDABLE = {
 } satisfies ProbeVerdict;
 
 /**
- * a stored credential's value for a side call (`ask_model`), loaded without activating it: the
- * first candidate of that name, in the order startup selection tries them. never call it for a
- * name the run already holds — selecting a subscription again can rotate the chain it is using.
+ * load one stored credential and ask its provider about it, reporting a refusal at once. the server
+ * answers a refused access token by refreshing it, and the credential then gets one more try. the
+ * caller reports a usable one, and only if the run goes on to use it.
  */
-export async function loadStoredCredential(input: { access: CredentialAccess; name: string }) {
+async function loadStored(input: {
+  access: CredentialAccess;
+  candidate: CredentialCandidate;
+  model: string;
+}) {
+  const load = async () => {
+    const selected = await select(input);
+    return selected && probed({ ...selected, model: input.model });
+  };
+  const first = await load();
+  if (!first || usable(first.verdict) || !(await reportVerdict(first))) return first;
+  log.info(`» ${first.name} was refused, so Pullfrog refreshed it; trying it again`);
+  const second = await load();
+  if (second && !usable(second.verdict)) await reportVerdict(second);
+  return second;
+}
+
+/** a value no header can carry would throw out of the probe and lose every verdict before it (#1621) */
+async function probed<R>(input: { name: string; value: string; receipt: R; model: string }) {
+  const value = sanitizeSecret(input.name, input.value);
+  return { ...input, value, verdict: value ? await probe({ ...input, value }) : UNSENDABLE };
+}
+
+/**
+ * a stored credential for a side call (`ask_model`), loaded without activating it: the first
+ * candidate of that name, in the order startup selection tries them. never call it for a name the
+ * run already holds — selecting a subscription again can rotate the chain it is using.
+ */
+export async function loadStoredCredential(input: {
+  access: CredentialAccess;
+  name: string;
+  model: string;
+}) {
   const candidate = input.access.candidates.find((item) => item.name === input.name);
   if (!candidate) return null;
+  // an API key has no quota endpoint, so probing one here would only bill a request
+  if (subscriptionNameSchema.safeParse(input.name).success)
+    return loadStored({ ...input, candidate });
   const selected = await select({ access: input.access, candidate });
-  return selected && sanitizeSecret(input.name, selected.value);
+  return selected && { value: sanitizeSecret(input.name, selected.value), verdict: undefined };
+}
+
+/**
+ * a stored subscription in the run's env that the run does not pay with: an older single sign-in, or
+ * one loaded for model discovery. selecting it again rotates nothing the run is using.
+ */
+export function isIdleSubscription(access: CredentialAccess, name: string) {
+  return (
+    subscriptionNameSchema.safeParse(name).success &&
+    name !== activated &&
+    !workflowCredentials[name] &&
+    access.candidates.some((candidate) => candidate.name === name)
+  );
 }
 
 async function probe(input: { name: string; value: string; model: string }) {
@@ -257,22 +311,26 @@ function usable(
   return verdict.status !== "rejected" && verdict.status !== "exhausted";
 }
 
-/** best-effort and bounded: a slow or failed report never fails the run. */
+/**
+ * best-effort and bounded: a slow or failed report never fails the run. true when the server has
+ * replaced the refused token; it asks the provider for a new one first, so a refusal waits longer.
+ */
 async function reportVerdict(input: { receipt: string; verdict: ProbeVerdict }) {
-  if (input.verdict.status === "unknown") return;
-  await apiFetch({
+  const response = await apiFetch({
     path: "/api/runtime/credentials/status",
     method: "POST",
     headers: { authorization: `Bearer ${input.receipt}`, "content-type": "application/json" },
     body: JSON.stringify(input.verdict),
-    signal: AbortSignal.timeout(5_000),
+    signal: AbortSignal.timeout(input.verdict.status === "rejected" ? 25_000 : 5_000),
   }).catch(() => log.debug("» could not record a credential verdict"));
+  const body: unknown = await response?.json().catch(() => null);
+  return credentialReportReplySchema.safeParse(body).data?.refreshed === true;
 }
 
 function activate(input: {
   names: string[];
   name: string;
-  value: string;
+  value: string | null;
   receipt: string | undefined;
   model: string;
 }) {
@@ -281,9 +339,9 @@ function activate(input: {
     delete receipts[name];
     if (name === "CODEX_AUTH_JSON" || name === "GROK_AUTH_JSON") clearInstalledSubscription(name);
   }
-  const value = sanitizeSecret(input.name, input.value);
-  if (!value) throw new Error("configured credential was empty");
-  process.env[input.name] = value;
+  if (!input.value) throw new Error("configured credential was empty");
+  process.env[input.name] = input.value;
+  activated = input.name;
   if (input.receipt) receipts[input.name] = input.receipt;
   installCodexAuth();
   installXaiAuth();

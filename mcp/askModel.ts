@@ -39,7 +39,7 @@ import {
 import { type CallableModel, callableModels } from "../utils/callableModels.ts";
 import { log } from "../utils/cli.ts";
 import { installPrivateSubscription, privateSecretDir } from "../utils/codexHome.ts";
-import { loadStoredCredential } from "../utils/credentialPool.ts";
+import { isIdleSubscription, loadStoredCredential } from "../utils/credentialPool.ts";
 import { installFromNpmTarball } from "../utils/install.ts";
 import { LOCAL_TOKEN_ENV, type McpEndpoint } from "../utils/localAuth.ts";
 import type { RunContextData } from "../utils/runContextData.ts";
@@ -92,7 +92,10 @@ type AskModel = CallableModel & { route?: Route | undefined };
 
 export interface AskModels {
   models: AskModel[];
-  /** the env names the run can pay an ask with: every non-empty one but a proxy's minted key. */
+  /**
+   * the env names an ask pays with as they are: every non-empty one but a proxy's minted key and a
+   * stored subscription the run itself does not use, which is loaded again so a refused one is refreshed.
+   */
   held: string[];
   access: CredentialAccess | undefined;
   /** the MCP server an ask connects to, set once `startMcpHttpServer` has started it. */
@@ -122,7 +125,10 @@ export function resolveAskModels(input: {
 }): AskModels {
   const access = input.runContext.credentialAccess;
   const held = Object.keys(process.env).filter(
-    (name) => process.env[name]?.trim() && !(input.proxied && name === "OPENROUTER_API_KEY")
+    (name) =>
+      process.env[name]?.trim() &&
+      !(input.proxied && name === "OPENROUTER_API_KEY") &&
+      !(access && isIdleSubscription(access, name))
   );
   const stored = access?.candidates.map((candidate) => candidate.name) ?? [];
   return { models: [...callableModels([...held, ...stored]), ...routedModels(held)], held, access };
@@ -221,8 +227,7 @@ export function AskModelTool(ctx: ToolContext) {
       const rung = askRung({ model, effort: params.effort });
       if (asked >= MAX_ASKS) throw new Error(`ask_model is limited to ${MAX_ASKS} calls per run`);
       asked++;
-      const value = model.route ? "" : await credentialValue(ctx, model.credential);
-      await refuseCappedSubscription({ model, value });
+      const value = model.route ? "" : await credentialValue(ctx, model);
       const ask = { model, prompt: params.prompt, value, rung };
       log.info(`» ask_model: ${model.slug}${rung ? ` at ${rung}` : ""} via ${model.credential}`);
       const answer = await (model.credential === "CLAUDE_CODE_OAUTH_TOKEN"
@@ -247,28 +252,6 @@ function askRung(input: { model: AskModel; effort: string | undefined }) {
       ? `${input.model.slug} takes effort ${levels.join(", ")}`
       : `${input.model.slug} takes no effort level; omit effort`
   );
-}
-
-/**
- * a capped subscription would sit out its reset inside opencode, so ask the run's own startup probe
- * first: ChatGPT's quota endpoint, a one-token request for Claude and Grok. an API key has no quota
- * endpoint to ask, which leaves its cap to the timeout.
- */
-async function refuseCappedSubscription(input: { model: AskModel; value: string }) {
-  const name = subscriptionNameSchema.safeParse(input.model.credential);
-  if (!name.success) return;
-  const verdict = await probeSubscription({
-    name: name.data,
-    value: input.value,
-    model: stripProviderPrefix(input.model.resolve),
-  });
-  if (verdict.status === "exhausted") {
-    const reset = verdict.resetAt ? `, until ${verdict.resetAt.toISOString()}` : "";
-    throw new Error(`${input.model.credential} is at its usage limit${reset}: ${verdict.detail}`);
-  }
-  if (verdict.status === "rejected") {
-    throw new Error(`${input.model.credential} was rejected: ${verdict.detail}`);
-  }
 }
 
 /** opencode sleeps through a provider's `retry-after` (hours, on a capped free tier) without a word on stdout. */
@@ -308,14 +291,37 @@ function findModel(models: AskModel[], requested: string) {
   );
 }
 
-/** the run's own copy when it holds one; a stored one is loaded only for a name it does not. */
-async function credentialValue(ctx: ToolContext, name: string) {
+/**
+ * the run's own copy when it holds one; a stored one is loaded only for a name it does not. a capped
+ * subscription would sit out its reset inside opencode, so either is asked about first: ChatGPT's
+ * quota endpoint, a one-token request for Claude and Grok. an API key has no quota endpoint to ask,
+ * which leaves its cap to the timeout.
+ */
+async function credentialValue(ctx: ToolContext, model: AskModel) {
+  const name = model.credential;
   const held = ctx.askModels.held.includes(name) && process.env[name]?.trim();
-  if (held) return held;
   const access = ctx.askModels.access;
-  const stored = access && (await loadStoredCredential({ access, name }));
-  if (stored) return stored;
-  throw new Error(`${name} is configured but could not be loaded`);
+  const loaded = held
+    ? { value: held, verdict: await heldVerdict({ model, value: held }) }
+    : access && (await loadStoredCredential({ access, name, model: model.resolve }));
+  if (!loaded?.value) throw new Error(`${name} is configured but could not be loaded`);
+  const verdict = loaded.verdict;
+  if (verdict?.status === "exhausted") {
+    const reset = verdict.resetAt ? `, until ${verdict.resetAt.toISOString()}` : "";
+    throw new Error(`${name} is at its usage limit${reset}: ${verdict.detail}`);
+  }
+  if (verdict?.status === "rejected") throw new Error(`${name} was rejected: ${verdict.detail}`);
+  return loaded.value;
+}
+
+async function heldVerdict(input: { model: AskModel; value: string }) {
+  const name = subscriptionNameSchema.safeParse(input.model.credential);
+  if (!name.success) return undefined;
+  return probeSubscription({
+    name: name.data,
+    value: input.value,
+    model: stripProviderPrefix(input.model.resolve),
+  });
 }
 
 /** the ask server, which `startMcpHttpServer` starts whenever the run has a model to ask */
