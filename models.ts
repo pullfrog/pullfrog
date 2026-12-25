@@ -1205,11 +1205,13 @@ export const bundledProviders = {
         // 2026-11-20; stored picks land on K3.
         fallback: "opencode-go/kimi-k3",
       },
-      // Kimi's cheap tier (0.30/1.20 against K3.1 Pro's 2/10), with no OpenRouter route yet.
+      // Kimi's cheap tier (0.30/1.20 against K3.1 Pro's 2/10).
       "kimi-flash": {
         displayName: "Kimi Flash",
         resolve: "opencode-go/kimi-k3.2-flash",
         effort: ["low", "high", "max"],
+        openRouterEffort: ["low", "medium", "high", "xhigh", "max"],
+        openRouterResolve: "openrouter/moonshotai/kimi-k3.2-flash",
       },
       // DeepSeek and Muse Spark are deliberately ABSENT even though Go serves
       // them and prices DeepSeek Pro below Zen. each sits behind a per-workspace
@@ -1701,6 +1703,12 @@ export const bundledProviders = {
         effort: ["none", "low", "high", "max"],
         openRouterResolve: "openrouter/moonshotai/kimi-k3.1-pro",
       },
+      "kimi-flash": {
+        displayName: "Kimi Flash",
+        resolve: "openrouter/moonshotai/kimi-k3.2-flash",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+        openRouterResolve: "openrouter/moonshotai/kimi-k3.2-flash",
+      },
       // slug pins the m2 line for DB stability; resolve tracks the current m2.7.
       // stored picks moved to M3.1 Flash on 2026-10-30, a quarter of m2.7's
       // price and newer: the family carries on there rather than on M2.
@@ -1889,6 +1897,11 @@ export const bundledProviders = {
         displayName: "Kimi K3",
         resolve: "vercel/moonshotai/kimi-k3.1-pro",
         effort: ["low", "high", "max"],
+      },
+      "kimi-flash": {
+        displayName: "Kimi Flash",
+        resolve: "vercel/moonshotai/kimi-k3.2-flash",
+        effort: ["low", "medium", "high", "xhigh", "max"],
       },
       "muse-spark": {
         displayName: "Muse Spark",

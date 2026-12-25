@@ -105,6 +105,7 @@ const BYOK_ONLY_MODELS = new Set<string>([
   "vercel/deepseek-flash",
   "vercel/glm",
   "vercel/kimi-k3",
+  "vercel/kimi-flash",
   "vercel/muse-spark",
   "vercel/muse-wonder",
   "vercel/muse-ember",
@@ -141,8 +142,6 @@ const BYOK_ONLY_MODELS = new Set<string>([
   "github-copilot/mai-code-flash",
   // OpenRouter dropped every LongCat on 2026-11-21.
   "opencode-go/longcat",
-  // no OpenRouter route yet; rule 9 flags it once OpenRouter lists it.
-  "opencode-go/kimi-flash",
 ]);
 
 describe("openRouterResolve completeness", () => {
