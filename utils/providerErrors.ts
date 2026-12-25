@@ -342,6 +342,11 @@ export function chatgptPlanRefusal(text: string): string | undefined {
   )?.[1];
 }
 
+/** Anthropic refusing a model an organization on zero data retention can't use, such as Opus 5.6. */
+export function isDataRetentionRefusal(text: string): boolean {
+  return /must have data retention enabled/i.test(text);
+}
+
 /**
  * OpenRouter's per-key ceiling, not an empty wallet. Topping up credits alone
  * will not clear it, so it needs a different headline and a second lever than

@@ -33,6 +33,8 @@
  *
  *   2a. A ChatGPT plan that lacks the model (#1763) — OpenAI refuses the first
  *      call. Checked beside the routable-endpoint refusal: no key is at fault.
+ *      Beside it, Anthropic refusing a model to an organization on zero data
+ *      retention.
  *
  *   2b. Provider usage limit (#1474) — a capped subscription window or a
  *      configured workspace limit; "wait or raise it", never "top up".
@@ -93,6 +95,7 @@ import {
   chatgptPlanRefusal,
   extractProviderId,
   findAnthropicSpendCap,
+  isDataRetentionRefusal,
   isOpenRouterKeyLimitExceeded,
   isProviderBillingExhausted,
   isProviderMissingCredential,
@@ -482,6 +485,24 @@ function formatChatgptPlanRefusal(ctx: RenderContext, params: { model: string })
   });
 }
 
+function formatDataRetentionRefusal(ctx: RenderContext): string {
+  const id = ctx.model?.split("/").at(-1);
+  const model = id ? `\`${id}\`` : "This model";
+  return renderFailure({
+    headline: `${model} needs 30-day data retention, which your Anthropic organization has off.`,
+    detail:
+      "Turn it on for the workspace your key belongs to, or ask Anthropic to approve the model without it. To keep retention off, pick Claude Sonnet or [stay on an older Opus](https://pullfrog.com/docs/models#model-versions).",
+    details: providerResponse(ctx),
+    links: [
+      {
+        label: "Claude data retention",
+        url: "https://platform.claude.com/data-controls/retention",
+      },
+      pickModelLink(ctx.repo),
+    ],
+  });
+}
+
 /** the unclassified fallback, shown as-is: the error is the only explanation there is. */
 function formatUnrecognized(ctx: RenderContext): string {
   return renderFailure({
@@ -551,6 +572,8 @@ function renderRunErrorBody(ctx: RenderContext): string {
 
   const unservedModel = chatgptPlanRefusal(message);
   if (unservedModel) return formatChatgptPlanRefusal(ctx, { model: unservedModel });
+
+  if (isDataRetentionRefusal(message)) return formatDataRetentionRefusal(ctx);
 
   // a usage window, not a wallet or a key — ahead of the api-key branch for the
   // same reason the billing branch is.
