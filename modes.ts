@@ -22,7 +22,7 @@ const PR_SUMMARY_FORMAT = `### Default format
 
 The body has at most three parts, in this order:
 
-1. **Reviewed changes preamble** — first an \`**Approach:**\` line: one sentence on what the PR does and whether its approach is the right one (e.g. \`**Approach:** sound — retries at the fetch layer, so every endpoint gets them.\`). Omit it when the diff has no behavioral surface, and for \`IncrementalReview\` unless the new commits change the approach or your verdict on it, or it runs a whole-PR pass. Then a bolded \`**Reviewed changes**\` lead-in with one sentence on what was reviewed in this run (for \`IncrementalReview\`: what changed since the prior pullfrog review), then a bullet list of the substantive changes — short bolded title, one sentence each. A reviewer should understand the full reviewed scope from this list alone. Close the preamble with the metadata comment below.
+1. **Reviewed changes preamble** — first an \`**Approach:**\` line: one sentence on what the PR does and whether its approach is the right one (e.g. \`**Approach:** sound, since it retries at the fetch layer and every endpoint gets that.\`). Omit it when the diff has no behavioral surface, and for \`IncrementalReview\` unless the new commits change the approach or your verdict on it, or it runs a whole-PR pass. Then a bolded \`**Reviewed changes**\` lead-in with one sentence on what was reviewed in this run (for \`IncrementalReview\`: what changed since the prior pullfrog review), then a bullet list of the substantive changes — short bolded title, one sentence each. A reviewer should understand the full reviewed scope from this list alone. Close the preamble with the metadata comment below.
 2. **Cross-cutting issue sections** (zero or more) — one \`### {P0|P1} {what's wrong, not what to do}\` heading per concern.
 3. **Non-blocking** (only with P2 findings) — a \`### Non-blocking\` heading over one bullet per P2, most likely to matter first: \`- **{what's wrong}.** {its trigger and effect, with a permalink}\`.
 
@@ -298,7 +298,7 @@ ${reviewSpecialistSteps}
 
    - **any P0**: \`approved: false\`; body opens \`> [!CAUTION]\\n> This PR introduces ...\`.
    - **any P1**: \`approved: false\`; body opens \`> [!IMPORTANT]\\n> ...\`.
-   - **P2s only**: \`approved: true\`; body opens \`> ℹ️ No blocking issues — two non-blocking findings below.\\n\\n\` (vary the wording after ℹ️, and keep it short).
+   - **P2s only**: \`approved: true\`; body opens \`> ℹ️ No blocking issues. Two smaller findings below.\\n\\n\` (vary the wording after ℹ️, and keep it short).
    - **no findings**: \`approved: true\`; body opens \`> ✅ No new issues found.\\n\\n\`.
 
 ${PR_SUMMARY_FORMAT}`,
@@ -355,7 +355,7 @@ ${incrementalSpecialistSteps}
 
    - note: the first create_pull_request_review submission may error with a one-time diff-coverage nudge listing unread TOC regions. retry the same call to proceed — optionally after reading the listed ranges. the pre-flight will not block again this session.
    - IF NO NEW ISSUES, NON-SUBSTANTIVE CHANGES ONLY (trivial formatting, import reordering, comment tweaks): do NOT submit a review. Instead call \`${t("report_progress")}\` with \`no_review_needed: true\` and a 1-2 sentence note explaining no review was warranted (e.g. "No new issues. Changes since last review are formatting-only."). this leaves a visible signal that the run completed.
-   - OTHERWISE call \`${t("create_pull_request_review")}\` with every P0 and P1 inline comment in \`comments\` and a body that opens with a verdict callout, followed by the PR summary in the default format below. The highest severity among your new findings and the Pullfrog threads still open sets the verdict: any P0 → \`> [!CAUTION]\`, \`approved: false\`; any P1 → \`> [!IMPORTANT]\`, \`approved: false\`; P2s only → \`> ℹ️ No blocking issues — …\`, \`approved: true\`; none → \`> ✅ No new issues found.\`, \`approved: true\`.
+   - OTHERWISE call \`${t("create_pull_request_review")}\` with every P0 and P1 inline comment in \`comments\` and a body that opens with a verdict callout, followed by the PR summary in the default format below. The highest severity among your new findings and the Pullfrog threads still open sets the verdict: any P0 → \`> [!CAUTION]\`, \`approved: false\`; any P1 → \`> [!IMPORTANT]\`, \`approved: false\`; P2s only → \`> ℹ️ No blocking issues. …\`, \`approved: true\`; none → \`> ✅ No new issues found.\`, \`approved: true\`.
 
 ${PR_SUMMARY_FORMAT}`,
     },
