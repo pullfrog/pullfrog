@@ -117,6 +117,7 @@ export type {
 } from "../utils/buildPullfrogFooter.ts";
 export {
   buildPullfrogFooter,
+  FOOTER_LOGO,
   PULLFROG_DIVIDER,
   stripExistingFooter,
 } from "../utils/buildPullfrogFooter.ts";

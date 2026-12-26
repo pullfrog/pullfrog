@@ -12,7 +12,11 @@ export const PULLFROG_DIVIDER = "<!-- PULLFROG_DIVIDER_DO_NOT_REMOVE_PLZ -->";
 /** on a review GitHub took as a comment because it refused the verdict (`isAwaitingApproval`). */
 export const VERDICT_REFUSED_MARKER = "<!-- PULLFROG_VERDICT_REFUSED -->";
 
-const FROG_LOGO = `<a href="https://pullfrog.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://pullfrog.com/logos/frog-squircle-18px.png"><img src="https://pullfrog.com/logos/frog-green-full-18px.png" width="9px" height="9px" style="vertical-align: middle; " alt="Pullfrog"></picture></a>`;
+/**
+ * the footer's logo and the bar after it. GitHub strips `style`, so the logo sits on the baseline: at
+ * 8px it is as tall as the capitals beside it. one `&nbsp;` makes its gap to the bar the others' 7.7px.
+ */
+export const FOOTER_LOGO = `<a href="https://pullfrog.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://pullfrog.com/logos/frog-squircle-18px.png"><img src="https://pullfrog.com/logos/frog-green-full-18px.png" width="8px" height="8px" alt="Pullfrog"></picture></a>&nbsp;｜`;
 
 /**
  * A run whose configured model was swapped for one Pullfrog could fund. `trial`
@@ -218,7 +222,7 @@ export function buildPullfrogFooter(params: BuildPullfrogFooterParams): string {
       ? `${buildTrialDisclosure({ owner: params.owner, creditsLeftUsd: params.clamped.creditsLeftUsd })}\n\n`
       : "";
 
-  return `\n\n${PULLFROG_DIVIDER}\n${disclosure}<sup>${FROG_LOGO}&nbsp;&nbsp;｜ ${allParts.join(" ｜ ")}</sup>`;
+  return `\n\n${PULLFROG_DIVIDER}\n${disclosure}<sup>${FOOTER_LOGO} ${allParts.join(" ｜ ")}</sup>`;
 }
 
 /**
