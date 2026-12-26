@@ -23,6 +23,8 @@ export interface InstallFromNpmTarballParams {
   version: string;
   executablePath: string;
   installDependencies?: boolean;
+  /** leave the platform packages to the postinstall, which fetches the one this machine runs when npm took none. */
+  binaryFromPostinstall?: boolean;
 }
 
 export interface InstallFromCurlParams {
@@ -248,7 +250,8 @@ async function installTarballOnce(
     const shipped = statSync(params.cliPath, { throwIfNoEntry: false })?.size;
     const npm = resolveNpm();
     // explicit, so a host `.npmrc` that omits optionals or skips scripts cannot skip the binary
-    const installArgs = ["install", "--omit=dev", "--include=optional", "--ignore-scripts=false"];
+    const optional = params.binaryFromPostinstall ? "--omit=optional" : "--include=optional";
+    const installArgs = ["install", "--omit=dev", optional, "--ignore-scripts=false"];
     const installResult = await spawn({
       cmd: npm.command,
       args: [...npm.args, ...installArgs],
@@ -258,7 +261,8 @@ async function installTarballOnce(
       // its `postinstall` (which copies the native binary from the platform
       // optionalDependency over the bin/claude.exe stub) to run, so we set the
       // flag to no-op the guard. harmless for packages without such a guard.
-      env: { ...npm.env, ...process.env, AUTHORIZED: "1" },
+      // TMPDIR: opencode's postinstall downloads there, and a killed one never deletes what it left.
+      env: { ...npm.env, ...process.env, AUTHORIZED: "1", TMPDIR: params.packageRoot },
       signal,
       killGroup: true,
       activityTimeout: 0,

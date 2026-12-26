@@ -397,12 +397,15 @@ export function buildReviewerAgentConfig(
  * platform binary as `bin/opencode.exe` for every OS via their postinstall.
  */
 export async function installOpencodeCli(): Promise<string> {
-  const packageName = opencodeGeneration() === 2 ? "@opencode/cli" : "opencode-ai";
+  const v2 = opencodeGeneration() === 2;
+  const packageName = v2 ? "@opencode/cli" : "opencode-ai";
   return await installFromNpmTarball({
     packageName,
     version: getDevDependencyVersion(packageName),
     executablePath: "bin/opencode.exe",
     installDependencies: true,
+    // V2's musl packages declare no `libc`, so npm would fetch all four x64 Linux builds, 458 MB
+    binaryFromPostinstall: v2,
   });
 }
 
