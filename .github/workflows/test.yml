@@ -32,7 +32,6 @@ jobs:
         test:
           [
             bedrock-claude,
-            codex-auth,
             fs-exfil,
             gitwrite,
             harnessgitconfig,
@@ -57,8 +56,6 @@ jobs:
             test: skill-invoke-opencode
           - agent: codex
             test: skill-invoke-opencode
-          - agent: claude
-            test: codex-auth
           - agent: opencode
             test: skill-invoke-claude
           - agent: codex
@@ -69,8 +66,6 @@ jobs:
             test: vertex-opencode
           - agent: copilot
             test: bedrock-claude
-          - agent: copilot
-            test: codex-auth
           - agent: copilot
             test: skill-invoke-claude
           - agent: copilot
@@ -105,16 +100,6 @@ jobs:
       VERTEX_MODEL_ID: gemini-3.8-flash
       PULLFROG_MODEL: ${{ vars.PULLFROG_MODEL }}
       PULLFROG_OPENCODE_VERSION: ${{ vars.PULLFROG_OPENCODE_VERSION }}
-      # CI smoke-testing shortcut only — production stores this in Pullfrog's
-      # per-org secret store (Postgres), set via `pullfrog auth codex`. GH
-      # Actions secrets are immutable at runtime so the post-hook can't write
-      # back the rotated refresh token; CI accepts the staleness and we
-      # manually re-provision when smoke tests start failing. Do not copy this
-      # pattern into user-facing workflows. See wiki/codex-auth.md.
-      CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
-      # Same CI-shortcut caveat, and staler sooner — Grok access tokens live
-      # ~6h. Production path is `pullfrog auth grok`. See wiki/grok-auth.md.
-      GROK_AUTH_JSON: ${{ secrets.GROK_AUTH_JSON }}
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4

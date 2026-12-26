@@ -57,8 +57,9 @@ const crossagentTests = getTestNamesFromDir("crossagent");
 const agnosticTests = getTestNamesFromDir("agnostic");
 const adhocTests = getTestNamesFromDir("adhoc");
 
-// all provider API key names + managed credentials (e.g. Codex auth blob)
-// + GITHUB_TOKEN + model and opencode-generation overrides. openai-compatible and azure point at a
+// all provider API key names + GITHUB_TOKEN + model and opencode-generation overrides. a managed
+// credential (the ChatGPT and Grok sign-ins) is spent by its first refresh, which CI can't write back,
+// so it is never wired. openai-compatible and azure point at a
 // backend only the customer has, so we hold no credential to wire into the CI
 // env blocks — exclude them. bedrock/vertex are routing too but CI-wired with
 // real test creds.
@@ -73,7 +74,7 @@ const expectedAgentEnvVars = [
   ...new Set(
     Object.values(providers)
       .filter((p) => !isUncatalogedByokProvider(p))
-      .flatMap((p) => [...p.envVars, ...(p.managedCredentials ?? [])])
+      .flatMap((p) => p.envVars)
   ),
   "PULLFROG_MODEL",
   "PULLFROG_OPENCODE_VERSION",

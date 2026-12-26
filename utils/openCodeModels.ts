@@ -27,7 +27,13 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isServiceUnavailableError, OpenCode } from "@opencode/client";
+import {
+  type CredentialCreateInput,
+  isConflictError,
+  isServiceUnavailableError,
+  OpenCode,
+  type OpenCodeClient,
+} from "@opencode/client";
 import * as yes from "yes";
 import { opencodeGeneration } from "../agents/opencodeGeneration.ts";
 import { bootOpencodeServer, SERVE_BIND_TIMEOUT_MARKER } from "../agents/opencodeServer.ts";
@@ -63,7 +69,7 @@ export function openCodeHomeEnv(tmpdir: string) {
     XDG_CACHE_HOME: join(tmpdir, ".cache"),
     XDG_STATE_HOME: join(tmpdir, ".local", "state"),
     // named so it is never the runner user's own: locally the data home is their real one, and
-    // V2 keeps credentials in this db, which `syncOpenCodeCredentials` deletes and rebuilds.
+    // V2 keeps credentials in this db, which `resetOpenCodeDb` deletes.
     OPENCODE_DB: join(dataHome, "opencode", "pullfrog.db"),
     // the seeded catalog: V1 reads this path by default, V2 only through the variable. V2 then never
     // swaps in a later download, so the variable is set only once the seed has written the file.
@@ -83,39 +89,41 @@ function modelsCatalogPath(tmpdir: string): string {
 }
 
 /**
- * Make V2's credential store hold exactly the subscriptions installed into auth.json. V2 never reads
- * auth.json once its database exists, and `auth import` skips a credential id it already holds, so
- * the run's database is rebuilt: the credential pool can swap a chain between two captures. A no-op
- * on V1, which reads auth.json itself. see wiki/opencode-v2.md.
- *
- * V2 refreshes an expiring token as soon as any process starts, and a capture exits with no way to
- * hand back the chain it rotated, which the next rebuild would discard. So it never sees one expiring.
+ * V2 keeps credentials in the run's database, and the credential pool can swap a chain between a
+ * capture and the agent's server, so each starts on an empty one. V1 reads auth.json itself.
  */
-export function syncOpenCodeCredentials(params: {
-  cliPath: string;
-  env: NodeJS.ProcessEnv & { OPENCODE_DB: string };
-  capture?: boolean;
-}): void {
+export function resetOpenCodeDb(env: { OPENCODE_DB: string }): void {
   if (opencodeGeneration() !== 2) return;
-  for (const suffix of ["", "-wal", "-shm"])
-    rmSync(`${params.env.OPENCODE_DB}${suffix}`, { force: true });
-  const credentials = openCodeV2Credentials().map((credential) =>
-    params.capture
-      ? { ...credential, value: { ...credential.value, expires: Date.now() + 3_600_000 } }
-      : credential
-  );
-  if (credentials.length === 0) return;
-  const result = spawnSync(params.cliPath, ["auth", "import", "--standalone"], {
-    encoding: "utf-8",
-    timeout: 30_000,
-    env: params.env,
-    input: JSON.stringify(credentials),
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-  if (result.status !== 0) {
-    const reason = (result.stderr ?? "").replace(ANSI_PATTERN, "").trim() || result.error?.message;
-    log.warning(`» could not import subscription credentials into opencode: ${reason}`);
+  for (const suffix of ["", "-wal", "-shm"]) rmSync(`${env.OPENCODE_DB}${suffix}`, { force: true });
+}
+
+/**
+ * Hand a V2 server the subscriptions installed into auth.json, which it never reads itself. Call it
+ * before anything loads the project, whose plugins read the credential. see wiki/opencode-v2.md.
+ */
+export async function addSubscriptionCredentials(params: {
+  client: OpenCodeClient;
+  credentials: CredentialCreateInput[];
+  options?: OpenCode.RequestOptions;
+}): Promise<void> {
+  for (const credential of params.credentials) {
+    await params.client.credential.create(credential, params.options).catch((error) => {
+      // a startup retry's server opens the first one's database, whose copy may have rotated since
+      if (!isConflictError(error)) throw error;
+    });
   }
+}
+
+/**
+ * V2 refreshes an expiring token as soon as a server loads the project, and a capture exits with no
+ * way to hand back the chain it rotated. So it never sees one expiring.
+ */
+function captureCredentials() {
+  const expires = Date.now() + 3_600_000;
+  return openCodeV2Credentials().map((credential) => ({
+    ...credential,
+    value: { ...credential.value, expires },
+  }));
 }
 
 const fetchCatalog = yes.query({
@@ -209,7 +217,7 @@ async function readModels(params: { cliPath: string; tmpdir: string }): Promise<
   )
     return new Set();
   const env = { ...process.env, ...openCodeHomeEnv(params.tmpdir) };
-  syncOpenCodeCredentials({ cliPath: params.cliPath, env, capture: true });
+  resetOpenCodeDb(env);
   const probe = {
     cliPath: params.cliPath,
     // `models` exits mid plugin-dependency install, leaving its flock under XDG_STATE_HOME; shared
@@ -250,9 +258,13 @@ async function listServedModels(params: {
     const location = { directory: process.cwd() };
     // a hung startup is real (#1681), and nothing else would end one before the job's timeout
     const signal = AbortSignal.timeout(PLUGIN_ACTIVATION_MS);
+    const credentials = captureCredentials();
     const models = await awaitPluginActivation({
       name: "opencode models",
-      run: () => client.model.list({ location }, { signal }),
+      run: async () => {
+        await addSubscriptionCredentials({ client, credentials, options: { signal } });
+        return client.model.list({ location }, { signal });
+      },
       isRefusal: (error) =>
         signal.aborted || (isServiceUnavailableError(error) && error.service === "plugin"),
     });

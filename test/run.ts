@@ -274,7 +274,7 @@ function shouldRetry(params: {
 async function runTestForAgent(ctx: RunContext): Promise<ValidationResult> {
   const testConfig = ctx.testInfo.config;
 
-  // runtime-evaluated skip: gate on env (e.g. CODEX_AUTH_JSON for codex-auth).
+  // runtime-evaluated skip: gate on env (e.g. CI itself).
   // skipped runs short-circuit before any agent spawn AND count as passing so
   // a missing optional secret doesn't fail-fast cancel the rest of the matrix.
   const skipReason = testConfig.skipIf?.();

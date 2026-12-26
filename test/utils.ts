@@ -386,8 +386,8 @@ export interface TestRunnerOptions {
   /** evaluated at test-runtime (after `pnpm install`, before agent spawn).
    * return a non-empty reason string to skip the test entirely — the runner
    * records a passing-with-skipped result so the matrix doesn't fail-fast
-   * cancel the rest of the jobs. used to gate tests on optional secrets
-   * (e.g. codex-auth needs `CODEX_AUTH_JSON`, which forks won't have). */
+   * cancel the rest of the jobs. a skipped cell is green, so never gate on a
+   * secret our own CI may lack. */
   skipIf?: () => string | null;
 }
 

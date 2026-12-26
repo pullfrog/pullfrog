@@ -35,7 +35,7 @@ import { pullfrogMcpName } from "../external.ts";
 import { AGENT_ACTIVITY_TIMEOUT_MS, markActivity } from "../utils/activity.ts";
 import { log } from "../utils/cli.ts";
 import { mirrorOpenCodeV2Credentials, openCodeV2Credentials } from "../utils/codexHome.ts";
-import { awaitPluginActivation } from "../utils/openCodeModels.ts";
+import { addSubscriptionCredentials, awaitPluginActivation } from "../utils/openCodeModels.ts";
 import { findProviderErrorMatch } from "../utils/providerErrors.ts";
 import {
   buildOpencode2GateSource,
@@ -156,6 +156,8 @@ async function open(launch: OpencodeLaunch): Promise<OpencodeSession> {
     headers: { authorization: `Basic ${btoa(`opencode:${launch.env.OPENCODE_PASSWORD}`)}` },
   });
   const location = { directory: launch.repoDir };
+  const credentials = openCodeV2Credentials();
+  await addSubscriptionCredentials({ client, credentials });
 
   // subscribe before anything runs: `server.connected` leads the stream, so once it
   // arrives no later event can be missed (V1's lazy-subscribe race has no V2 twin).
@@ -199,7 +201,7 @@ async function open(launch: OpencodeLaunch): Promise<OpencodeSession> {
       );
     }
   });
-  const mirror = openCodeV2Credentials().length
+  const mirror = credentials.length
     ? setInterval(() => void mirrorCredentials(ctx), CREDENTIAL_MIRROR_INTERVAL_MS)
     : undefined;
   mirror?.unref();

@@ -61,7 +61,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
-import type { CredentialEntry } from "@opencode/client";
+import type { CredentialCreateInput, CredentialEntry } from "@opencode/client";
 import { getProviderGatewayUrl } from "../models.ts";
 import { log } from "./cli.ts";
 import { type CodexAuthBody, parseCodexAuthBody, stringifyCodexAuthBody } from "./codexOAuth.ts";
@@ -245,9 +245,9 @@ function installedAuthPath(): string | undefined {
 }
 
 /**
- * The installed subscriptions in `opencode auth export`'s shape. OpenCode V2 keeps credentials in
- * SQLite and imports auth.json only in a migration a fresh database never runs, so this is the only
- * way they reach it. see wiki/opencode-v2.md.
+ * The installed subscriptions as a V2 server's credential API takes them. OpenCode V2 keeps
+ * credentials in SQLite and imports auth.json only in a migration a fresh database never runs, so
+ * this is the only way they reach it. see wiki/opencode-v2.md.
  */
 export function openCodeV2Credentials() {
   const authPath = installedAuthPath();
@@ -257,22 +257,20 @@ export function openCodeV2Credentials() {
     const methodID = V2_METHOD_IDS[integrationID];
     if (!methodID || entry.type !== "oauth") return [];
     const metadata = entry.accountId ? { accountID: entry.accountId } : {};
-    const value = {
-      type: "oauth",
-      methodID,
-      refresh: entry.refresh,
-      access: entry.access,
-      expires: entry.expires,
-      metadata,
-    };
     return [
       {
         id: `cred_pullfrog_${integrationID}`,
         integrationID,
         label: "Pullfrog",
-        active: true,
-        value,
-      },
+        value: {
+          type: "oauth",
+          methodID,
+          refresh: entry.refresh,
+          access: entry.access,
+          expires: entry.expires,
+          metadata,
+        },
+      } satisfies CredentialCreateInput,
     ];
   });
 }

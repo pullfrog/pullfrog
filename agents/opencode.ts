@@ -74,7 +74,7 @@ import { installCodexAuth, installXaiAuth } from "../utils/codexHome.ts";
 import type { OAuthWriteback } from "../utils/codexRefreshDetect.ts";
 import { NPM_BOUNDED_CONFIG } from "../utils/install.ts";
 import { OAUTH_WRITEBACK_STATE } from "../utils/oauthWriteback.ts";
-import { openCodeHomeEnv, syncOpenCodeCredentials } from "../utils/openCodeModels.ts";
+import { openCodeHomeEnv, resetOpenCodeDb } from "../utils/openCodeModels.ts";
 import {
   findProviderErrorMatch,
   isEffortRefusal,
@@ -618,8 +618,8 @@ export const opencode = agent({
         JSON.stringify({ apiToken: ctx.apiToken, entries: writebacks })
       );
     }
-    // the credential pool may have swapped a chain since main.ts's capture imported it.
-    syncOpenCodeCredentials({ cliPath, env });
+    // the credential pool may have swapped a chain since main.ts's capture stored it.
+    resetOpenCodeDb(env);
     ctx.toolState.credential = openCodeCredential({
       model,
       codexAuth: codexAuth !== null,
