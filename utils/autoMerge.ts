@@ -1,14 +1,20 @@
+import type { RestEndpointMethodTypes } from "@octokit/rest";
 import * as yes from "yes";
 import { addFooter } from "../mcp/comment.ts";
+import { fetchPermissionLevel } from "../mcp/reviewComments.ts";
 import type { ToolContext } from "../mcp/server.ts";
 import { log } from "./cli.ts";
+import { createOctokit } from "./github.ts";
 import { isPullfrog } from "./isPullfrog.ts";
 import { retryTransientOctokit } from "./isTransientNetworkError.ts";
 import { countOutstandingPullfrogThreads } from "./outstandingThreads.ts";
+import { redactSecrets } from "./secretCommands.ts";
 import { CLEAN_PILL, WARN_PILL } from "./severityBadge.ts";
 
 /** narrow view of a PR review — the only fields the blocking-verdict logic reads. */
 type ReviewVerdict = { user: { login: string } | null; state: string };
+
+type PullRequest = RestEndpointMethodTypes["pulls"]["get"]["response"]["data"];
 
 /**
  * true when some non-Pullfrog reviewer's latest binding verdict is
@@ -34,6 +40,38 @@ function hasBlockingHumanReview(reviews: ReviewVerdict[]): boolean {
     if (state === "CHANGES_REQUESTED") return true;
   }
   return false;
+}
+
+/**
+ * whether the merge changes a workflow file. GitHub lists at most 3,000 of a PR's files, so a
+ * longer PR counts as one that does.
+ */
+async function changesWorkflows(ctx: ToolContext, pr: PullRequest): Promise<boolean> {
+  const files = await ctx.octokit.paginate(ctx.octokit.rest.pulls.listFiles, {
+    owner: ctx.repo.owner,
+    repo: ctx.repo.name,
+    pull_number: pr.number,
+    per_page: 100,
+  });
+  const paths = files.flatMap((file) => [file.filename, file.previous_filename ?? ""]);
+  return (
+    files.length < pr.changed_files || paths.some((path) => path.startsWith(".github/workflows/"))
+  );
+}
+
+/**
+ * whether the PR's branch belongs to someone who can push here. on a branch of this repo they must,
+ * Dependabot's included. a fork's owner is looked up, not the PR's author: a maintainer can open a
+ * PR from an outsider's fork, and the outsider can still push to it.
+ */
+async function isTeamPr(ctx: ToolContext, pr: PullRequest): Promise<boolean> {
+  if (!pr.head.repo) return false;
+  if (pr.head.repo.id === pr.base.repo.id) return true;
+  const permission = await fetchPermissionLevel(
+    { owner: ctx.repo.owner, name: ctx.repo.name, username: pr.head.repo.owner.login },
+    { octokit: ctx.octokit }
+  );
+  return permission === "admin" || permission === "write";
 }
 
 const ENABLE_AUTO_MERGE = /* GraphQL */ `
@@ -80,6 +118,41 @@ const isAutoMergeDisallowed = (error: unknown): boolean =>
   error instanceof Error && /not allowed/i.test(error.message);
 
 /**
+ * attributable audit comment carrying the standard Pullfrog run footer.
+ * best-effort — a failure must not undo the merge/enable or surface as a run error.
+ */
+async function comment(ctx: ToolContext, body: string): Promise<void> {
+  const pullNumber = ctx.payload.event.issue_number;
+  if (typeof pullNumber !== "number") return;
+  await ctx.octokit.rest.issues
+    .createComment({
+      owner: ctx.repo.owner,
+      repo: ctx.repo.name,
+      issue_number: pullNumber,
+      body: addFooter(ctx, body),
+    })
+    .catch((err) => log.debug(`autoMerge comment failed: ${err}`));
+}
+
+/**
+ * a handoff that threw leaves an approved PR open, so the PR says why, not only the run log. a 409
+ * is the direct merge losing to a commit that landed mid-merge: the expected "don't merge", and
+ * that commit gets its own review.
+ */
+export async function reportAutoMergeFailure(ctx: ToolContext, error: unknown): Promise<void> {
+  if (typeof error === "object" && error !== null && "status" in error && error.status === 409) {
+    log.debug(`auto-merge skipped (head moved): ${error}`);
+    return;
+  }
+  log.warning(`auto-merge failed: ${error}`);
+  // GitHub's own words, without the heading and docs link octokit wraps around them
+  const reason = (error instanceof Error ? error.message : String(error))
+    .replace(/^Request failed due to following response errors:\s*- /, "")
+    .replace(/ - https:\/\/docs\.github\.com\S*$/, "");
+  await comment(ctx, `> ${WARN_PILL} Approved, but not merged: ${redactSecrets(reason)}`);
+}
+
+/**
  * Run-end lifecycle action: hand any PR this run mechanically approved on its
  * current head to GitHub's NATIVE auto-merge — Pullfrog acting as a full repo
  * maintainer, contributor PRs included. There is deliberately NO agent-callable
@@ -102,6 +175,7 @@ const isAutoMergeDisallowed = (error: unknown): boolean =>
  *   5. `toolState.approval.sha === <current head sha>` — approved THIS head.
  *   6. `countOutstandingPullfrogThreads === 0` — re-queried at merge time.
  *   7. no un-dismissed human CHANGES_REQUESTED at handoff.
+ *   8. a PR that changes a workflow file is the team's own (`isTeamPr`).
  * The remaining wait-for-required-checks + wait-for-required-reviews semantics
  * are GitHub's, via native auto-merge and branch protection.
  */
@@ -121,21 +195,10 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
       `autoMerge: pr=#${pullNumber} approvalSha=${approval.sha?.slice(0, 7)} → skipped: ${reason}`
     );
 
-  // attributable audit comment carrying the standard Pullfrog run footer.
-  // best-effort — a failure must not undo the merge/enable or surface as a run error.
-  const comment = (body: string): Promise<unknown> =>
-    ctx.octokit.rest.issues
-      .createComment({
-        owner: ctx.repo.owner,
-        repo: ctx.repo.name,
-        issue_number: pullNumber,
-        body: addFooter(ctx, body),
-      })
-      .catch((err) => log.debug(`autoMerge comment failed: ${err}`));
-
   const refuseUnprotected = async (): Promise<void> => {
     skip("base branch not protected — refusing CI-ungated merge");
     await comment(
+      ctx,
       `> ${WARN_PILL} Approved, but not merged: the base branch has no branch protection. Add a rule with at least one required status check so Pullfrog can hand off to auto-merge.`
     );
   };
@@ -164,6 +227,23 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
   });
   if (hasBlockingHumanReview(reviews)) return skip("human changes requested");
 
+  // a merged workflow runs with the repo's secrets, so an outsider's change to one waits for a person
+  const workflowsChanged = await changesWorkflows(ctx, pr.data);
+  if (workflowsChanged && !(await isTeamPr(ctx, pr.data))) {
+    skip("an outsider's PR changes a workflow file");
+    await comment(
+      ctx,
+      `> ${WARN_PILL} Approved, but not merged: this PR is from a fork and changes a GitHub Actions workflow, so a maintainer needs to merge it.`
+    );
+    return;
+  }
+
+  // GitHub can refuse both calls below on a workflow change made without `workflows`
+  const octokit =
+    workflowsChanged && ctx.mintMergeToken
+      ? createOctokit(await ctx.mintMergeToken())
+      : ctx.octokit;
+
   // hand off to GitHub. enable native auto-merge (waits for required checks +
   // reviews, honors branch protection, expectedHeadOid rejects the enable if the
   // head moved since our read (guards the read→enable window, not the eventual
@@ -173,7 +253,7 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
   try {
     await yes.mutation({
       run: () =>
-        ctx.octokit.graphql(ENABLE_AUTO_MERGE, {
+        octokit.graphql(ENABLE_AUTO_MERGE, {
           pullRequestId: pr.data.node_id,
           headSha,
         }),
@@ -182,6 +262,7 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
     })();
     log.info(`autoMerge: pr=#${pullNumber} @ ${headSha.slice(0, 7)} → native auto-merge enabled`);
     await comment(
+      ctx,
       `> ${CLEAN_PILL} Approved — auto-merge enabled; GitHub will merge once required checks pass.`
     );
     return;
@@ -190,6 +271,7 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
     if (isUnprotectedBase(error)) return refuseUnprotected();
     if (isAutoMergeDisallowed(error)) {
       await comment(
+        ctx,
         `> ${WARN_PILL} Approved, but auto-merge is off for this repo. Enable \`Allow auto-merge\` in Settings > General > Pull Requests.`
       );
       return;
@@ -213,7 +295,7 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
   // `sha` pins the merge to the reviewed head — GitHub 409s (absorbed by the
   // caller's `.catch`) if a commit landed in the read→merge window, so a TOCTOU
   // push can't slip in.
-  const merge = await ctx.octokit.rest.pulls.merge({
+  const merge = await octokit.rest.pulls.merge({
     owner: ctx.repo.owner,
     repo: ctx.repo.name,
     pull_number: pullNumber,
@@ -225,6 +307,7 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
     `autoMerge: pr=#${pullNumber} @ ${headSha.slice(0, 7)} → merged directly ${merge.data.sha?.slice(0, 7)}`
   );
   await comment(
+    ctx,
     `> ${CLEAN_PILL} Merged autonomously after Pullfrog approved this PR and resolved all of its own review threads.`
   );
 }

@@ -31,7 +31,7 @@ import { deleteProgressComment } from "../mcp/comment.ts";
 import { approveAfterFix } from "../mcp/review.ts";
 import type { ToolContext } from "../mcp/server.ts";
 import type { ToolState } from "../toolState.ts";
-import { autoMergeAfterApprove } from "./autoMerge.ts";
+import { autoMergeAfterApprove, reportAutoMergeFailure } from "./autoMerge.ts";
 import { postChatActivity, postChatPlan, reportsToChat } from "./chatSession.ts";
 import { formatUsageSummary, log, writeSummary } from "./cli.ts";
 import { reportErrorToComment } from "./errorReport.ts";
@@ -215,16 +215,9 @@ export async function finalizeRunChecks(
     // recorded. enables GitHub native auto-merge (or direct-merges an already-
     // mergeable PR); best-effort, never flips the outcome. runs after our own checks
     // are finalized, or their `in_progress` alone makes the PR `unstable` (#1533).
-    await autoMergeAfterApprove(toolContext).catch((error) => {
-      // 409 = the direct-merge fallback lost a TOCTOU race (a commit landed
-      // mid-merge) — the expected "don't merge" outcome, stays quiet. anything
-      // else is an unexpected enable/merge failure on an armed repo; surface it at
-      // warn so on-call can tell "errored" from a normal skip (info in autoMerge).
-      const raced =
-        typeof error === "object" && error !== null && "status" in error && error.status === 409;
-      if (raced) log.debug(`auto-merge skipped (head moved): ${error}`);
-      else log.warning(`auto-merge failed: ${error}`);
-    });
+    await autoMergeAfterApprove(toolContext).catch((error) =>
+      reportAutoMergeFailure(toolContext, error)
+    );
   }
 }
 

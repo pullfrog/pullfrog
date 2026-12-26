@@ -81,6 +81,8 @@ export interface ToolContext {
   ghToken: string | undefined;
   // see TokenRef.closeGhWrites
   closeGhWrites: () => Promise<void>;
+  // see TokenRef.mintMergeToken
+  mintMergeToken: (() => Promise<string>) | undefined;
   ghPermissions: GitHubAppPermissions | undefined;
   // read-only credential `gh` gets inside the shell tool. reachable by the
   // agent like ghToken, so read-only scope is its boundary. see shellTokenPermissions.

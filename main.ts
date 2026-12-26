@@ -817,6 +817,7 @@ export async function main(): Promise<MainResult> {
         return tokenRef.ghToken;
       },
       closeGhWrites: tokenRef.closeGhWrites,
+      mintMergeToken: tokenRef.mintMergeToken,
       ghPermissions: tokenRef.ghPermissions,
       shellToken: tokenRef.shellToken,
       shellPermissions: tokenRef.shellPermissions,

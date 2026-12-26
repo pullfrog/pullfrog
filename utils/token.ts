@@ -92,6 +92,9 @@ export type TokenRef = {
   // git-over-HTTPS edge never accepts. undefined on the external-GH_TOKEN path
   // (can't be re-minted). single-flight per token.
   refreshGitToken?: ((stale: string) => Promise<string>) | undefined;
+  // a token for the run-end merge of a PR that changes a workflow file, minted only then so the
+  // agent never reaches it. undefined on the external-GH_TOKEN path and an App without `workflows`.
+  mintMergeToken?: (() => Promise<string>) | undefined;
   [Symbol.asyncDispose]: () => Promise<void>;
 };
 
@@ -425,6 +428,14 @@ export async function resolveTokens(params: ResolveTokensParams): Promise<TokenR
     shellToken,
     shellPermissions,
     refreshGitToken,
+    mintMergeToken:
+      params.appPermissions.workflows === "write"
+        ? () =>
+            remint({
+              repos: undefined,
+              permissions: { contents: "write", pull_requests: "write", workflows: "write" },
+            })
+        : undefined,
     [Symbol.asyncDispose]: dispose,
   };
 }

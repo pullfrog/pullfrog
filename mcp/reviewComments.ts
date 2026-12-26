@@ -491,7 +491,7 @@ const fetchPrFiles = yes.query({
 });
 
 /** cached like the threads themselves, so a run re-reading its review looks each author up once */
-const fetchPermissionLevel = yes.query({
+export const fetchPermissionLevel = yes.query({
   run: async (key: { owner: string; name: string; username: string }, ctx: { octokit: Octokit }) =>
     (
       await ctx.octokit.rest.repos.getCollaboratorPermissionLevel({
