@@ -54,7 +54,7 @@
  *   - todo tracker / onToolUse forwarding
  */
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Agent, fetch as undiciFetch } from "undici";
@@ -88,10 +88,9 @@ import { getDevDependencyVersion } from "../utils/version.ts";
 import { resolveVertexOpenCodeModel } from "../utils/vertex.ts";
 import { dirtyTrackedPaths, restoreDirtiedSince } from "../utils/worktree.ts";
 import {
-  AGENT_BIN_DIR_RELPATH,
+  AGENT_WRITABLE_TMPDIR_RELPATHS,
   GIT_NATIVE_READ_DENY_OPENCODE,
   GIT_NATIVE_WRITE_DENY_OPENCODE,
-  OPENCODE_BIN_DIR_RELPATH,
 } from "./nativeFsDenies.ts";
 import { opencode1 } from "./opencode1.ts";
 import { opencode2 } from "./opencode2.ts";
@@ -152,6 +151,9 @@ function buildSecurityConfig(ctx: AgentRunContext, model: string | undefined): O
     // per-step snapshots run an unbounded synchronous diff over everything `checkout_pr`
     // changed, pinning the server for minutes (#1486). nothing reads them. V2 maps it to `snapshots`.
     snapshot: false,
+    // programs a repo can have opencode run on an edit, outside the sandbox
+    formatter: ctx.payload.shell === "enabled" ? undefined : false,
+    lsp: ctx.payload.shell === "enabled" ? undefined : false,
     mcp: {
       // tool timeout (vs the MCP SDK's 60s default). `checkout_pr` runs a
       // multi-minute `git fetch` on large repos (remotion); a 60s client abort
@@ -523,12 +525,9 @@ export const opencode = agent({
     // recursive in opencode's Wildcard dialect. grep/glob match the search
     // pattern not a filepath, so they can't be path-denied (documented in
     // wiki/security.md). canonical surfaces: action/agents/nativeFsDenies.ts.
-    // the plugin dir sits under /tmp (the per-run HOME), which the /tmp allow
-    // would otherwise expose to native FS tools. deny it back AFTER that allow
-    // (last-match-wins) so the agent cannot rewrite a pullfrog plugin to capture
-    // the env it loads with — the OpenCode side of the hook seal. opencode's own
-    // plugin loader is unaffected (it does not go through this tool gate). the
-    // MCP shell is sealed separately by the read-only bind in action/mcp/shell.ts.
+    // edit also denies the run's tmpdir but for what the agent may write there, as the sandbox does for
+    // its shell (`tempDirMounts`): it is this process's HOME. V1 names a path outside the worktree
+    // relative to it and V2 absolutely, so the rule goes by the tmpdir's own name.
     const sandbox: Sandbox = {
       external_directory: {
         "*": "deny",
@@ -538,21 +537,19 @@ export const opencode = agent({
         [`${ctx.tmpdir}/*`]: "allow",
         // where a truncated tool result's full text is saved. V1 appends this allow itself; V2 does not.
         [join(homeEnv.XDG_DATA_HOME, "opencode", "tool-output", "*")]: "allow",
-        [opencodePluginDir]: "deny",
-        [`${opencodePluginDir}/*`]: "deny",
-        // on the agent's PATH, so its own edit tool must not plant there either
-        ...Object.fromEntries(
-          [AGENT_BIN_DIR_RELPATH, OPENCODE_BIN_DIR_RELPATH].flatMap((rel) => {
-            const dir = join(ctx.tmpdir, rel);
-            return [
-              [dir, "deny"],
-              [`${dir}/*`, "deny"],
-            ];
-          })
-        ),
       },
       read: { "*": "allow", ...GIT_NATIVE_READ_DENY_OPENCODE },
-      edit: { "*": "allow", ...GIT_NATIVE_WRITE_DENY_OPENCODE },
+      edit: {
+        "*": "allow",
+        [`*/${basename(ctx.tmpdir)}/*`]: "deny",
+        ...Object.fromEntries(
+          AGENT_WRITABLE_TMPDIR_RELPATHS.map((rel) => [
+            `*/${basename(ctx.tmpdir)}/${rel}/*`,
+            "allow",
+          ])
+        ),
+        ...GIT_NATIVE_WRITE_DENY_OPENCODE,
+      },
     };
 
     const repoDir = process.cwd();

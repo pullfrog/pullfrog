@@ -18,7 +18,7 @@ import { packageManagerBinDir } from "./packageManager.ts";
 import { prependSandboxedPath } from "./sandbox.ts";
 
 /**
- * the pm-bin dir is on PATH and read-only inside the sandbox (shimMount), so the agent cannot swap in
+ * the pm-bin dir is on PATH and read-only inside the sandbox (`tempDirMounts`), so the agent cannot swap in
  * a `codenav` that a later unsandboxed spawn would resolve. the cache, where the CLI installs
  * TypeScript or jedi on first use and logs each call, is the agent's to write.
  */

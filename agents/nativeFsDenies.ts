@@ -1,10 +1,3 @@
-import {
-  CLAUDE_POSTTOOL_HOOK_FILENAME,
-  CLAUDE_PRETOOL_GATE_FILENAME,
-  CLAUDE_SETTINGS_FILENAME,
-  CLAUDE_STOP_HOOK_FILENAME,
-} from "./claudePretoolGate.ts";
-
 // Canonical native-FS-tool deny set shared by the OpenCode and Claude harnesses.
 //
 // The agent's NATIVE FS tools (Read/Write/Edit/Glob/Grep) run in the agent
@@ -88,43 +81,55 @@ export const GIT_NATIVE_READ_DENY_CLAUDE: string[] = CLAUDE_READ_TOOLS.map(
   (tool) => `${tool}(.git/config)`
 );
 
-// Pullfrog-managed hook/gate/plugin scripts. They live in the per-run tmpdir
-// (== the agent's HOME) and EXECUTE with the agent's full, secret-bearing
-// environment — the Claude PreToolUse gate + Stop hook, and the OpenCode
-// plugins. A prompt-injected agent that rewrites one to print the env exfils
-// every secret, which a token-exfil run did in July 2026. The agent owns these
-// files, so the no_new_privs shell seal does not stop a shell rewrite (no root
-// needed); and the native FS tools run outside the shell sandbox entirely. So
-// two independent seals, mirroring `.git`: a sandbox read-only bind on every
-// asset (MCP shell, both agents — see buildFsMounts in action/utils/sandbox.ts) and
-// a native-tool deny (Claude settings deny / OpenCode external_directory deny).
-// Nothing legitimately writes these at runtime: the action process writes them
-// once before the agent starts, OUTSIDE the sandbox, so the binds never block
-// our own writes.
-
-/** Claude hook assets, relative to the per-run tmpdir (== HOME). */
-export const CLAUDE_HOOK_ASSET_RELPATHS: readonly string[] = [
-  CLAUDE_PRETOOL_GATE_FILENAME,
-  CLAUDE_STOP_HOOK_FILENAME,
-  CLAUDE_POSTTOOL_HOOK_FILENAME,
-  CLAUDE_SETTINGS_FILENAME,
-];
-
-/** OpenCode auto-discovers every plugin in this dir (relative to tmpdir); seal
- * the whole dir so both bundled plugins and any future one are covered. */
-export const OPENCODE_PLUGIN_DIR_RELPATH = ".config/opencode/plugin" as const;
+/** the tools of every process outside the sandbox, first on its PATH (`narrowProcessPath` in action/utils/sandbox.ts). */
+export const AGENT_BIN_DIR_RELPATH = "agent-bin" as const;
 
 /** where OpenCode keeps the `rg` it downloads and runs, in both generations. relative to tmpdir. */
 export const OPENCODE_BIN_DIR_RELPATH = ".cache/opencode/bin" as const;
 
-/** the tools of every process outside the sandbox, first on its PATH (`narrowProcessPath` in action/utils/sandbox.ts). */
-export const AGENT_BIN_DIR_RELPATH = "agent-bin" as const;
-
-/** every hook asset, tmpdir-relative — the read-only-bind set for the MCP
- * shell, which both agents share. dir entries bind recursively like `.git`. */
-export const HOOK_ASSET_TMPDIR_RELPATHS: readonly string[] = [
-  ...CLAUDE_HOOK_ASSET_RELPATHS,
-  OPENCODE_PLUGIN_DIR_RELPATH,
-  OPENCODE_BIN_DIR_RELPATH,
-  AGENT_BIN_DIR_RELPATH,
+/**
+ * all the agent may write in the run's tmpdir, from its shell (`tempDirMounts` in
+ * action/utils/sandbox.ts) or with its harness's own file tools. the tmpdir is every harness's HOME, so
+ * the rest of it is what they load and run outside the sandbox, with the run's secrets in reach. an
+ * allowlist, so a file a harness starts to read is covered without anyone naming it.
+ */
+export const AGENT_WRITABLE_TMPDIR_RELPATHS: readonly string[] = [
+  "notes", // `notesDir` in action/utils/learnings.ts
+  "xrepo", // secondary checkouts, action/mcp/xrepo.ts
+  "codenav", // its cache and call log, action/utils/codenav.ts
+  "gh-config", // action/mcp/gh.ts
+  "git-tmp", // git's TMPDIR in action/utils/pathSandbox.ts
 ];
+
+/**
+ * what both harness gates judge a path by, as plain JS for their generated scripts. a harness checks the
+ * path a tool names and the tool then follows any symlink in it, out where the sandbox's read-only binds
+ * do not exist, so `realPath` follows them first. `isSealed` is the native tools' half of `tempDirMounts`.
+ */
+export function sealedPathSource(tmpdir: string): string {
+  return String.raw`
+import { readlinkSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+
+function realPath(path) {
+  const parent = dirname(path);
+  if (parent === path) return path;
+  const real = join(realPath(parent), basename(path));
+  let target;
+  try {
+    target = readlinkSync(real);
+  } catch {
+    return real;
+  }
+  return realPath(resolve(dirname(real), target));
+}
+
+const realTarget = (cwd, path) => realPath(resolve(cwd, path.replace(/^~(?=\/|$)/, process.env.HOME ?? "~")));
+// macOS opens a path in any letter case
+const fold = (path) => (process.platform === "darwin" ? path.toLowerCase() : path);
+const isInside = (root, path) => fold(path + "/").startsWith(fold(root + "/"));
+const TMPDIR = realPath(${JSON.stringify(tmpdir)});
+const WRITABLE = ${JSON.stringify(AGENT_WRITABLE_TMPDIR_RELPATHS)}.map((rel) => join(TMPDIR, rel));
+const isSealed = (path) => isInside(TMPDIR, path) && !WRITABLE.some((dir) => isInside(dir, path));
+`;
+}

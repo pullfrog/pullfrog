@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, realpathSync, rmSync, unlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as core from "@actions/core";
+import { AGENT_WRITABLE_TMPDIR_RELPATHS } from "../agents/nativeFsDenies.ts";
 import type { ShellPermission } from "../external.ts";
 import { requireRepoState, type ToolState } from "../toolState.ts";
 import { log } from "./cli.ts";
@@ -30,6 +31,8 @@ const TEMP_DIR_STATE = "temp_dir";
  */
 export function createTempDirectory(): { path: string; [Symbol.dispose]: () => void } {
   const path = mkdtempSync(join(tmpdir(), TEMP_DIR_PREFIX));
+  // the sandbox binds these writable inside a read-only tmpdir, where a command cannot make them itself
+  for (const dir of AGENT_WRITABLE_TMPDIR_RELPATHS) mkdirSync(join(path, dir));
   process.env.PULLFROG_TEMP_DIR = path;
   log.info(`» created temp dir at ${path}`);
   // a cancelled run never disposes (see wiki/action-bootstrap.md), so the `post:`
@@ -39,6 +42,8 @@ export function createTempDirectory(): { path: string; [Symbol.dispose]: () => v
   return {
     path,
     [Symbol.dispose]: () => {
+      // the sandbox seals the directory this names, and refuses a command when it is not there
+      delete process.env.PULLFROG_TEMP_DIR;
       // cleared once removed, so a finished run skips the post hook's npm bootstrap.
       if (removeTempDirectory(path) && tracked) saveSecretState(TEMP_DIR_STATE, "");
     },

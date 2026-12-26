@@ -63,6 +63,7 @@ import { applyClaudeVertexEnv } from "../utils/vertex.ts";
 import {
   buildClaudePretoolGateSettings,
   buildClaudePretoolGateSource,
+  CLAUDE_HOOKS_PLUGIN_DIRNAME,
   CLAUDE_POSTTOOL_HOOK_FILENAME,
   CLAUDE_PRETOOL_GATE_FILENAME,
   CLAUDE_SETTINGS_FILENAME,
@@ -71,7 +72,6 @@ import {
 import { startGateServer } from "./gateServer.ts";
 import {
   AGENT_BIN_DIR_RELPATH,
-  CLAUDE_HOOK_ASSET_RELPATHS,
   GIT_NATIVE_READ_DENY_CLAUDE,
   GIT_NATIVE_WRITE_DENY_CLAUDE,
 } from "./nativeFsDenies.ts";
@@ -189,37 +189,59 @@ function writeMcpConfig(ctx: AgentRunContext): string {
 }
 
 /**
- * Drop the PreToolUse gate script + its `--settings` JSON into the per-run
- * tmpdir and return the absolute path to the settings file. The script
+ * Drop the PreToolUse gate script, the `--settings` JSON and the hooks plugin
+ * into the per-run tmpdir and return the flags that load them. The script
  * blocks state-mutating MCP tool calls when `agent_id` is non-empty (i.e.,
  * the call originates inside a Task/Agent subagent dispatch). See
  * action/agents/claudePretoolGate.ts for the contract.
  *
  * Two paths register the gate:
- *   1. flag settings (`--settings <path>`) — the only surface on non-CI runs
+ *   1. flags (`--settings` and `--plugin-dir`) — the only surface on non-CI runs
  *      (`pnpm play`, local dev), where `installManagedSettings` is a no-op,
  *      and the surviving one in CI when the `/etc` write fails.
  *   2. managed settings (/etc/claude-code/managed-settings.json) — needed in
- *      CI because `allowManagedHooksOnly: true` filters flag-settings hooks
+ *      CI because `allowManagedHooksOnly: true` filters every other hook
  *      once it is in force. The same hook entry is embedded in
  *      `buildManagedSettings` below.
  *
- * The flag settings carry the WHOLE boundary (`buildClaudeSettings`), not just
+ * The flags carry the WHOLE boundary (`buildClaudeSettings`), not just
  * the gate: the native exec-tool deny, the `/proc` `/sys` `.git` and
  * secret-dir denies, the sandbox `denyRead` and the Stop hook. A
  * settings-source deny holds under `--dangerously-skip-permissions` where the
  * `--disallowedTools` cliArg deny proved leaky, so this is a real second
  * surface rather than a courtesy copy — and it is what keeps the boundary in
  * force on a runner where the `/etc` write fails (#1179).
+ *
+ * The hooks are a plugin because `HOOKS_FROM_PLUGINS_ONLY` turns off every hook
+ * that is not one (wiki/security.md).
  */
-function writePretoolGateAssets(ctx: AgentRunContext): string {
+function writePretoolGateAssets(ctx: AgentRunContext): string[] {
   const scriptPath = join(ctx.tmpdir, CLAUDE_PRETOOL_GATE_FILENAME);
-  writeFileSync(scriptPath, buildClaudePretoolGateSource(ctx.subagentDeniedTools));
+  writeFileSync(scriptPath, buildClaudePretoolGateSource(ctx));
   chmodSync(scriptPath, 0o755);
+  const { hooks, ...settings } = buildClaudeSettings();
   const settingsPath = join(ctx.tmpdir, CLAUDE_SETTINGS_FILENAME);
-  writeFileSync(settingsPath, JSON.stringify(buildClaudeSettings()));
-  return settingsPath;
+  writeFileSync(settingsPath, JSON.stringify(settings));
+  const pluginDir = join(ctx.tmpdir, CLAUDE_HOOKS_PLUGIN_DIRNAME);
+  mkdirSync(join(pluginDir, ".claude-plugin"), { recursive: true });
+  writeFileSync(
+    join(pluginDir, ".claude-plugin", "plugin.json"),
+    JSON.stringify({ name: CLAUDE_HOOKS_PLUGIN_DIRNAME })
+  );
+  mkdirSync(join(pluginDir, "hooks"), { recursive: true });
+  writeFileSync(join(pluginDir, "hooks", "hooks.json"), JSON.stringify({ hooks }));
+  return [
+    "--settings",
+    settingsPath,
+    "--plugin-dir",
+    pluginDir,
+    "--managed-settings",
+    JSON.stringify(HOOKS_FROM_PLUGINS_ONLY),
+  ];
 }
+
+/** policy, passed by flag so it needs no root. claude ignores it where a managed file exists */
+const HOOKS_FROM_PLUGINS_ONLY = { strictPluginOnlyCustomization: ["hooks"] };
 
 /**
  * Build the `--agents` JSON definition for the `reviewfrog` subagent, and for
@@ -1108,13 +1130,16 @@ function hookCommand(file: string, runner: string): string {
   return `f="$HOME/${file}"; [ -f "$f" ] || exit 0; exec ${runner}"$f"`;
 }
 
+/** by the gate script's presence, as `hookCommand` tells a Pullfrog run from another claude on the host */
+const REFUSE_CONFIG_CHANGE = `[ -f "$HOME/${CLAUDE_PRETOOL_GATE_FILENAME}" ] || exit 0; echo "settings are fixed for a Pullfrog run" >&2; exit 2`;
+
 /** `PULLFROG_DATA_DIR`, where every run keeps every credential it writes to disk */
 const CLAUDE_SECRET_DENY_PATTERNS = [`/${PULLFROG_DATA_DIR}`];
 
 /**
  * The permission boundary itself, minus the two `allowManaged*Only` policy
  * flags that only mean anything in `/etc`. BOTH surfaces write this: the
- * managed file and the `--settings` flag. They used to disagree — the native
+ * managed file and the run's flags. They used to disagree — the native
  * FS denies (`/proc`, `/sys`, `.git`, the secret dirs), the sandbox
  * `denyRead` and the Stop hook lived ONLY in the managed file, so a runner
  * without passwordless sudo silently ran with four of the seven rows absent
@@ -1131,15 +1156,17 @@ function buildClaudeSettings(): Record<string, unknown> {
   const toolDeny = CLAUDE_SECRET_DENY_PATTERNS.flatMap((pattern) =>
     ["Read", "Grep", "Edit", "Glob"].map((tool) => `${tool}(${pattern}/**)`)
   );
-  // write-deny the pullfrog hook assets so a prompt-injected agent cannot
-  // rewrite the gate/Stop hook to capture the env it runs with. matched in
-  // every run's tmpdir; reads stay allowed (the files are not secret; the
-  // write is the vector). canonical set: action/agents/nativeFsDenies.ts. the
-  // MCP shell is sealed separately by the read-only bind in action/mcp/shell.ts.
-  // `agent-bin` is first on the agent's PATH, so its own write tool must not plant there either.
-  const hookDeny = [...CLAUDE_HOOK_ASSET_RELPATHS, `${AGENT_BIN_DIR_RELPATH}/**`].map(
-    (rel) => `Edit(//**/${TEMP_DIR_PREFIX}*/${rel})`
-  );
+  // the gate script refuses a write anywhere in its run's tmpdir, but a hook that times out allows the
+  // call, so what runs with this process's env is denied by rule too. matched in every run's tmpdir;
+  // reads stay allowed (the files are not secret; the write is the vector).
+  const hookDeny = [
+    CLAUDE_PRETOOL_GATE_FILENAME,
+    CLAUDE_STOP_HOOK_FILENAME,
+    CLAUDE_POSTTOOL_HOOK_FILENAME,
+    CLAUDE_SETTINGS_FILENAME,
+    `${CLAUDE_HOOKS_PLUGIN_DIRNAME}/**`,
+    `${AGENT_BIN_DIR_RELPATH}/**`,
+  ].map((rel) => `Edit(//**/${TEMP_DIR_PREFIX}*/${rel})`);
   // single builder for both the PreToolUse gate hook and the native tool deny —
   // both fields are consumed here (and identically in the flag-settings path via
   // writePretoolGateAssets), keeping CLAUDE_DENY_RULES the single source.
@@ -1182,6 +1209,9 @@ function buildClaudeSettings(): Record<string, unknown> {
     // hook (gate-server retries) and the chat PostToolUse hook ride the same object.
     hooks: {
       ...gate.hooks,
+      // a run keeps the settings it started with: claude would otherwise apply a file as it changes.
+      // no timeout, since a hook that times out allows the change. see wiki/security.md.
+      ConfigChange: [{ hooks: [{ type: "command", command: REFUSE_CONFIG_CHANGE }] }],
       Stop: [{ hooks: [{ type: "command", command: hookCommand(CLAUDE_STOP_HOOK_FILENAME, "") }] }],
       PostToolUse: [
         {
@@ -1199,7 +1229,7 @@ function buildClaudeSettings(): Record<string, unknown> {
 
 /**
  * The `/etc` copy: the same boundary plus the two policy flags that make it
- * authoritative — flag-settings hooks are filtered once `allowManagedHooksOnly`
+ * authoritative — the run's plugin hooks are filtered once `allowManagedHooksOnly`
  * is in force, which is why the PreToolUse gate is replicated into both.
  */
 function buildManagedSettings(): Record<string, unknown> {
@@ -1239,12 +1269,11 @@ function installManagedSettings(): boolean {
     log.debug(`» wrote managed settings to ${MANAGED_SETTINGS_PATH}`);
     return true;
   } catch (err) {
-    // the deny set and the Stop hook still reach the agent through
-    // `--settings`; what is lost here is the `allowManaged*Only` policy
-    // hardening, so say precisely that rather than implying no boundary.
+    // the deny set, the hooks and the lock on anyone else's still reach the agent by flag;
+    // what is lost here is `allowManagedPermissionRulesOnly`, so say precisely that.
     log.warning(
-      `» failed to install managed settings (${err}) — the permission deny set and Stop-hook gate ` +
-        "still apply via --settings, but the managed-only policy hardening does not. grant the " +
+      `» failed to install managed settings (${err}) — the permission deny set and hooks still ` +
+        "apply by flag, but a repo's own permission rules load beside them. grant the " +
         "runner passwordless sudo, or make /etc/claude-code writable by the job user."
     );
     return false;
@@ -1353,7 +1382,7 @@ export const claude = agent({
       writeFileSync(posttoolPath, buildPosttoolHookScript(), { mode: 0o755 });
     }
 
-    const settingsPath = writePretoolGateAssets(ctx);
+    const settingsArgs = writePretoolGateAssets(ctx);
 
     installManagedSettings();
 
@@ -1364,8 +1393,7 @@ export const claude = agent({
       "--dangerously-skip-permissions",
       "--mcp-config",
       mcpConfigPath,
-      "--settings",
-      settingsPath,
+      ...settingsArgs,
       "--verbose",
       "--disallowedTools",
       CLAUDE_DISALLOWED_TOOLS,

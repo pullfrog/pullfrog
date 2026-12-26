@@ -54,7 +54,7 @@ import { formatMcpToolRef } from "../external.ts";
 import { OPENAI_COMPATIBLE_PROVIDER } from "../models.ts";
 import { openCodeHomeEnv } from "../utils/openCodeModels.ts";
 import { resolveRepoRoot } from "../utils/sandbox.ts";
-import { HOOK_ASSET_TMPDIR_RELPATHS } from "./nativeFsDenies.ts";
+import { sealedPathSource } from "./nativeFsDenies.ts";
 import { REVIEWER_AGENT_NAME } from "./reviewer.ts";
 import {
   type AgentRunContext,
@@ -256,30 +256,11 @@ export default async function pullfrogSubagentGatePlugin() {
 function realPathGateSource(ctx: AgentRunContext): string {
   const repoRoot = resolveRepoRoot();
   const roots = [repoRoot, process.cwd(), "/tmp", ctx.tmpdir];
-  const sealed = HOOK_ASSET_TMPDIR_RELPATHS.map((rel) => join(ctx.tmpdir, rel));
   const toolOutput = join(openCodeHomeEnv(ctx.tmpdir).XDG_DATA_HOME, "opencode", "tool-output");
-  return String.raw`
-import { readlinkSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-
-function realPath(path: string): string {
-  const parent = dirname(path);
-  if (parent === path) return path;
-  const real = join(realPath(parent), basename(path));
-  let target: string;
-  try {
-    target = readlinkSync(real);
-  } catch {
-    return real;
-  }
-  return realPath(resolve(dirname(real), target));
-}
-
+  return String.raw`${sealedPathSource(ctx.tmpdir)}
 const ROOTS = ${JSON.stringify(roots)}.map(realPath);
-const SEALED = ${JSON.stringify(sealed)}.map(realPath);
 const GIT_DIR = realPath(${JSON.stringify(join(repoRoot, ".git"))});
 const TOOL_OUTPUT = realPath(${JSON.stringify(toolOutput)});
-const isInside = (root: string, path: string) => path === root || path.startsWith(root + "/");
 
 function refuseEscape(tool: string, args: any) {
   const patch = tool === "apply_patch" || tool === "patch";
@@ -288,18 +269,17 @@ function refuseEscape(tool: string, args: any) {
   if (!writes && !search && tool !== "read") return;
   // a search with no path runs in the working directory
   if (search && typeof args === "object" && args?.path === undefined) return;
-  const named = patch ? args?.patchText : (args?.filePath ?? args?.path);
-  if (typeof named !== "string") throw new Error(tool + " needs its arguments as an object.");
+  // a tool reads one of these and ignores the other, and which one differs by tool and version
+  const named = (patch ? [args?.patchText] : [args?.filePath, args?.path]).filter((value) => value != null);
+  if (!named.length || named.some((value) => typeof value !== "string")) throw new Error(tool + " needs its arguments as an object.");
   const paths = patch
-    ? [...named.matchAll(/^\s*\*\*\*\s*(?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$/gm)].map((match) => match[1])
-    : [named];
+    ? [...named[0].matchAll(/^\s*\*\*\*\s*(?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$/gm)].map((match) => match[1])
+    : named;
   for (const path of paths) {
-    const absolute = resolve(${JSON.stringify(process.cwd())}, path.replace(/^~(?=\/|$)/, process.env.HOME ?? "~"));
-    const real = realPath(absolute);
+    const real = realTarget(${JSON.stringify(process.cwd())}, path);
     const allowed =
       (ROOTS.some((root) => isInside(root, real)) || (!writes && isInside(TOOL_OUTPUT, real))) &&
-      !SEALED.some((root) => isInside(root, real)) &&
-      !(writes && isInside(GIT_DIR, real));
+      !(writes && (isSealed(real) || isInside(GIT_DIR, real)));
     if (!allowed) throw new Error(path + " is outside what " + tool + " may reach, once symbolic links are followed.");
   }
 }

@@ -5,8 +5,6 @@ import {
   GIT_NATIVE_READ_DENY_CLAUDE,
   GIT_NATIVE_READ_DENY_OPENCODE,
   GIT_NATIVE_WRITE_DENY_CLAUDE,
-  GIT_NATIVE_WRITE_DENY_OPENCODE,
-  HOOK_ASSET_TMPDIR_RELPATHS,
 } from "../agents/nativeFsDenies.ts";
 import type { Sandbox } from "../agents/opencodeSession.ts";
 import {
@@ -377,7 +375,7 @@ async function askOpenCode(ctx: ToolContext, ask: Ask): Promise<Answer> {
   const config: OpenCodeConfig = {
     permission: {
       bash: reachesOpenCodeGateway(ask.model.resolve) ? "ask" : "deny",
-      edit: "allow",
+      edit: "deny",
       read: "allow",
       webfetch: "allow",
     },
@@ -396,24 +394,15 @@ async function askOpenCode(ctx: ToolContext, ask: Ask): Promise<Answer> {
       },
     },
   };
-  // the run's hook scripts, plugins and PATH tools sit under ctx.tmpdir and run with its full env,
-  // so deny them after the allow (last match wins), as opencode.ts does for the run itself
-  const sealed = HOOK_ASSET_TMPDIR_RELPATHS.flatMap((rel) => {
-    const path = join(ctx.tmpdir, rel);
-    return [
-      [path, "deny"],
-      [`${path}/*`, "deny"],
-    ];
-  });
+  // no native edits: the sandboxed shell writes the checkout, and `--pure` drops the gate that would judge one
   const sandbox: Sandbox = {
     external_directory: {
       "*": "deny",
       "/tmp/*": "allow",
       [`${ctx.tmpdir}/*`]: "allow",
-      ...Object.fromEntries(sealed),
     },
     read: { "*": "allow", ...GIT_NATIVE_READ_DENY_OPENCODE },
-    edit: { "*": "allow", ...GIT_NATIVE_WRITE_DENY_OPENCODE },
+    edit: { "*": "deny" },
   };
   env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
   env.OPENCODE_PERMISSION = JSON.stringify(sandbox);

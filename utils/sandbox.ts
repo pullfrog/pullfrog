@@ -16,7 +16,7 @@ import { devNull, userInfo } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import {
   AGENT_BIN_DIR_RELPATH,
-  HOOK_ASSET_TMPDIR_RELPATHS,
+  AGENT_WRITABLE_TMPDIR_RELPATHS,
   OPENCODE_BIN_DIR_RELPATH,
 } from "../agents/nativeFsDenies.ts";
 import { linkNpm } from "./install.ts";
@@ -330,8 +330,8 @@ const SOCKET_CLEANUP = [
 //      comes from the PID namespace + filtered env, not a read-only .git. a
 //      planted hook/filter still fires there, but in a fresh PID namespace with
 //      no action PID to read and no secret in its env.
-//   4. every directory from the tmpdir down to a sealed path, bound onto itself
-//      (`sealedParentMounts`), then `cd "$PWD"`. the shell starts in the cwd
+//   4. the run's tmpdir read-only, but for what the agent may write
+//      (`tempDirMounts`), then `cd "$PWD"`. the shell starts in the cwd
 //      it inherited, which stays on the mount underneath anything bound over it
 //      or above it, so without the `cd` a relative path walks past these binds.
 //
@@ -355,76 +355,53 @@ const SOCKET_CLEANUP = [
 // repo root once at startup via $GITHUB_WORKSPACE or `git rev-parse`.
 function buildFsMounts(options: { gitWritable: boolean; shimWritable: boolean }): string {
   return [
-    sealedParentMounts(),
+    tempDirMounts(options),
     `mkdir -p /var/lib/pullfrog 2>/dev/null;`,
     `mount -t tmpfs tmpfs /var/lib/pullfrog 2>/dev/null;`,
     `[ -n "$RUNNER_TEMP" ] && [ -d "$RUNNER_TEMP/_runner_file_commands" ] && mount -t tmpfs tmpfs "$RUNNER_TEMP/_runner_file_commands" 2>/dev/null;`,
     // the .git ro-bind (point 3 above). omitted for `gitWritable` so sandboxed
     // MCP git can write .git; isolation there is the PID namespace, not a ro .git.
     options.gitWritable ? "" : gitReadOnlyMount(),
-    // the corepack shim dir sits FIRST on PATH (utils/packageManager.ts) and
-    // PATH survives filterEnv, so a writable pm-bin lets sandboxed code plant
-    // a `git`/`pnpm` that a later UNSANDBOXED spawn resolves with the parent
-    // env. read-only closes that for every sandboxed command at once.
-    //
-    // the path is interpolated HERE rather than read as `$PULLFROG_TEMP_DIR`
-    // inside the sandbox: that name is not on the `filterEnv` safe list, so in
-    // restricted mode it expands to empty and the mount silently no-ops in the
-    // one tier it exists to protect. `$RUNNER_TEMP` above is safe only because
-    // it is on that list.
-    options.shimWritable ? "" : shimMount(),
-    hookMounts(),
     `cd "$PWD" 2>/dev/null;`,
   ]
     .filter(Boolean)
     .join(" ");
 }
 
-/** pullfrog-managed hook/gate scripts live in the per-run HOME (tmpdir) and
- * execute with the agent's full environment. the agent runs the sandboxed
- * shell as the uid that OWNS them, so the no_new_privs seal does not stop it
- * rewriting one to capture that env — a leak a token-exfil run found in July.
- * ro-bind each (the names are deterministic under PULLFROG_TEMP_DIR; the action
- * writes them before the first shell call) so the sandboxed shell cannot. the
- * action process writes them OUTSIDE this namespace, so our own writes are
- * unaffected. native FS tools are denied separately (claude settings deny,
- * opencode external_directory deny) since they run outside this sandbox.
- * `sealedParentMounts` stops the agent renaming an owned ancestor dir away. */
-function hookMounts(): string {
-  const tempDir = process.env.PULLFROG_TEMP_DIR;
-  if (!tempDir) return "";
-  return HOOK_ASSET_TMPDIR_RELPATHS.map((rel) => {
-    const path = join(tempDir, rel).replace(/'/g, "'\\''");
-    return `[ -e '${path}' ] && mount --bind '${path}' '${path}' 2>/dev/null && mount -o remount,bind,ro '${path}' 2>/dev/null;`;
-  }).join(" ");
-}
-
 const SHIM_DIR_RELPATH = "pm-bin";
 
 /**
+ * the run's tmpdir read-only, but for `AGENT_WRITABLE_TMPDIR_RELPATHS`. the sealed command runs as the uid
+ * that owns it, and it is each harness's HOME, holding the scripts, plugins and config that run with its
+ * env. the action writes there outside this namespace. the corepack shims in `pm-bin` lead the sandboxed
+ * PATH, so only `corepack enable` may write them (`shimWritable`).
+ *
  * a read-only bind does not stop the sealed command renaming a directory above it: the mount goes
  * with the rename, and the action process, in the other namespace, then finds whatever was put at
- * the old path. a mountpoint cannot be renamed or removed (EBUSY), so every directory down to a
- * sealed path is bound onto itself, parents first, from the first one whose parent only root can
- * write: the tmpdir under /tmp, higher where $TMPDIR is $RUNNER_TEMP. --rbind keeps what is mounted
- * below, and a userns refuses a plain bind of a tree holding locked mounts.
+ * the old path. a mountpoint cannot be renamed or removed (EBUSY), so every directory down to the tmpdir
+ * is bound onto itself, parents first, from the first one whose parent only root can write: the tmpdir
+ * under /tmp, higher where $TMPDIR is $RUNNER_TEMP. --rbind keeps what is mounted below, and a userns
+ * refuses a plain bind of a tree holding locked mounts.
+ *
+ * the path is interpolated here because `$PULLFROG_TEMP_DIR` does not survive `filterEnv`. a seal that
+ * fails ends the command, so the probe rejects a method that cannot make one.
  */
-function sealedParentMounts(): string {
+function tempDirMounts(options: { shimWritable: boolean }): string {
   const tempDir = process.env.PULLFROG_TEMP_DIR;
   if (!tempDir) return "";
-  const parents = [SHIM_DIR_RELPATH, ...HOOK_ASSET_TMPDIR_RELPATHS].flatMap((rel) => {
-    const parts = rel.split("/");
-    return parts.map((_, depth) => join(tempDir, ...parts.slice(0, depth)));
-  });
+  const parents: string[] = [];
   for (let dir = tempDir; dirname(dir) !== "/" && !isRootControlled(dirname(dir)); ) {
     dir = dirname(dir);
-    parents.push(dir);
+    parents.unshift(dir);
   }
-  return [...new Set(parents)]
-    .sort((a, b) => a.length - b.length)
+  const writable = [
+    ...AGENT_WRITABLE_TMPDIR_RELPATHS,
+    ...(options.shimWritable ? [SHIM_DIR_RELPATH] : []),
+  ].map((rel) => join(tempDir, rel));
+  const binds = [...parents, tempDir, ...writable]
     .map(shQuote)
-    .map((dir) => `[ -d ${dir} ] && mount --rbind ${dir} ${dir} 2>/dev/null;`)
-    .join(" ");
+    .map((dir) => `[ -d ${dir} ] && mount --rbind ${dir} ${dir} 2>/dev/null;`);
+  return `${binds.join(" ")} mount -o remount,bind,ro ${shQuote(tempDir)} || exit 1;`;
 }
 
 /** the `.git` read-only bind. resolves the repo root only here: `resolveRepoRoot` memoizes
@@ -476,14 +453,6 @@ export function recordGitDir(): void {
  */
 export function checkoutMoved(): boolean {
   return gitDirId !== undefined && readGitDirId() !== gitDirId;
-}
-
-/** read-only bind for the corepack shim dir, or "" when this run has no tmpdir. */
-function shimMount(): string {
-  const tempDir = process.env.PULLFROG_TEMP_DIR;
-  if (!tempDir) return "";
-  const dir = join(tempDir, SHIM_DIR_RELPATH).replace(/'/g, "'\\''");
-  return `[ -d '${dir}' ] && mount --bind '${dir}' '${dir}' 2>/dev/null && mount -o remount,bind,ro '${dir}' 2>/dev/null;`;
 }
 
 /** locate the repo root once at action startup. process.cwd() is unreliable

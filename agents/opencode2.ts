@@ -88,6 +88,8 @@ export const opencode2: OpencodeDriver = {
         // V2 dropped V1's CLAUDE.md fallback. config lists union across files, so this adds, never replaces.
         instructions: existsSync(join(params.repoDir, "AGENTS.md")) ? [] : ["CLAUDE.md"],
       }),
+      // a run keeps the config it started with: the server would otherwise apply a file as it changes.
+      OPENCODE_FILEWATCHER_DISABLE: "1",
       // without one, serve prints a generated password to stdout, which the job log would carry.
       OPENCODE_PASSWORD: randomBytes(24).toString("base64url"),
     };
