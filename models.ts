@@ -321,7 +321,7 @@ export const bundledProviders = {
         openRouterResolve: "openrouter/google/gemini-helium",
       },
       // Google replaced Hydrogen with Helium at the same price on 2026-12-18, so stored
-      // Hydrogen picks fold into it. Copilot doesn't list Helium yet.
+      // Hydrogen picks fold into it.
       "gemini-hydrogen": {
         displayName: "Gemini Hydrogen",
         resolve: "google/gemini-4-hydrogen",
@@ -1408,10 +1408,21 @@ export const bundledProviders = {
         resolve: "github-copilot/gemini-4-neon",
         effort: ["low", "medium", "high", "xhigh"],
       },
+      "gemini-helium": {
+        displayName: "Gemini Helium",
+        resolve: "github-copilot/gemini-helium",
+        effort: ["minimal", "low", "medium", "high", "xhigh"],
+      },
+      // see google/gemini-hydrogen.
       "gemini-hydrogen": {
         displayName: "Gemini Hydrogen",
         resolve: "github-copilot/gemini-4-hydrogen",
-        effort: ["low", "medium", "high", "xhigh"],
+        fallback: "github-copilot/gemini-helium",
+      },
+      "kimi-k3": {
+        displayName: "Kimi K3",
+        resolve: "github-copilot/kimi-k3.1-pro",
+        effort: ["low", "high", "max"],
       },
       grok: {
         displayName: "Grok",
