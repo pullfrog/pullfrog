@@ -379,13 +379,15 @@ export async function startMcpHttpServer(
   const startResult = await selectMcpPort(ctx, tools);
   // an `ask_model` process gets what an in-process subagent gets, minus further asks. a server of its
   // own holds that line whatever config the process runs with
+  const askTools = tools.filter(
+    (registered) => !registered.mutates && registered.name !== "ask_model"
+  );
+  // an opencode ask has no file tools of its own, and the shell returns only the end of a long file
+  if (!askTools.some((registered) => registered.name === "read_file")) {
+    askTools.push(ReadFileTool(ctx));
+  }
   const askServer =
-    ctx.askModels.models.length > 0
-      ? await selectMcpPort(
-          ctx,
-          tools.filter((registered) => !registered.mutates && registered.name !== "ask_model")
-        )
-      : undefined;
+    ctx.askModels.models.length > 0 ? await selectMcpPort(ctx, askTools) : undefined;
   ctx.askModels.mcp = askServer && { url: askServer.url, token: askServer.token };
 
   let disposed = false;
@@ -399,7 +401,7 @@ export async function startMcpHttpServer(
     [Symbol.asyncDispose]: async () => {
       if (disposed) return;
       disposed = true;
-      closeBrowserDaemon(ctx.toolState);
+      await closeBrowserDaemon(ctx.toolState);
       await killAllBackgroundProcesses(ctx.toolState);
       await startResult.server.stop();
       await askServer?.server.stop();

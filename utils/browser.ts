@@ -1,12 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
-import * as yes from "yes";
+import { killBackgroundProcesses, spawnShell } from "../mcp/shell.ts";
 import type { ToolState } from "../toolState.ts";
 import { log } from "./cli.ts";
 import { installFromNpmTarball } from "./install.ts";
+import { getSandboxMethod } from "./sandbox.ts";
 import { filterEnv } from "./secrets.ts";
-import { spawn } from "./subprocess.ts";
 import { getDevDependencyVersion } from "./version.ts";
 
 // agent-browser already discovers chrome via `which` and the playwright cache as fallbacks,
@@ -46,29 +46,22 @@ function buildEnv(): Record<string, string> {
 let starting: Promise<string | undefined> | undefined;
 
 /**
- * ensure the agent-browser daemon is running by issuing a real command.
+ * ensure the agent-browser daemon is running, once per run.
  *
- * agent-browser is stateful — it manages a persistent browser process via a
- * daemon that communicates over a Unix socket. we start the daemon here,
- * outside of ShellTool, because ShellTool's child process lifecycle would
- * kill it between invocations and the daemon must survive across calls.
- *
- * despite ShellTool commands running inside unshare-sandboxed namespaces,
- * they can still reach this daemon because the Unix socket is discoverable
- * regardless of unshare's PID/mount isolation. starting the daemon in the
- * host namespace keeps it alive while sandboxed shells come and go.
- *
- * agent-browser auto-starts its daemon on the first CLI invocation and
- * keeps it alive via the socket for subsequent commands.
- * we run `open about:blank` as the seed command to trigger this.
- * idempotent — only runs once.
+ * the daemon keeps the browser between commands, so it cannot live in a shell call's own PID namespace,
+ * which ends with the call. it gets one that lasts the run, behind the same seal: the agent's shell
+ * drives it over its Unix socket, and can name the file to open, the path to save to and the browser
+ * to run. the CLI finds it by that socket alone, so being in another namespace does not matter.
  */
-export function ensureBrowserDaemon(toolState: ToolState): Promise<string | undefined> {
-  starting ??= startBrowserDaemon(toolState);
+export function ensureBrowserDaemon(params: BrowserParams): Promise<string | undefined> {
+  starting ??= startBrowserDaemon(params);
   return starting;
 }
 
-async function startBrowserDaemon(toolState: ToolState): Promise<string | undefined> {
+type BrowserParams = { toolState: ToolState; seal: boolean };
+
+async function startBrowserDaemon(params: BrowserParams): Promise<string | undefined> {
+  const toolState = params.toolState;
   const agentBrowserVersion = getDevDependencyVersion("agent-browser");
   log.info(`installing agent-browser@${agentBrowserVersion}...`);
   let cli: string;
@@ -90,16 +83,11 @@ async function startBrowserDaemon(toolState: ToolState): Promise<string | undefi
 
   const binDir = dirname(cli);
   if (!existsSync(join(binDir, "agent-browser"))) symlinkSync(cli, join(binDir, "agent-browser"));
+  // its launcher makes the native binary beside it executable on first use, and the sandbox cannot
+  for (const file of readdirSync(binDir)) chmodSync(join(binDir, file), 0o755);
 
-  const browser = { binDir, env: buildEnv() };
   log.info("starting browser daemon...");
-  let error = openBlank(browser);
-  // a runner with no system Chrome, such as a self-hosted one, gets Chrome for Testing in agent-browser's
-  // own cache, here on the host where the daemon reads it: the agent's sandboxed shell cannot put it there (#1855)
-  if (error && !findSystemChromePath()) {
-    log.info(`${error}\ninstalling Chrome for Testing...`);
-    error = (await installChrome(browser)) ?? openBlank(browser);
-  }
+  const error = await holdDaemon({ binDir, seal: params.seal });
   if (error) {
     log.error(error);
     toolState.browserDaemon = { error };
@@ -110,55 +98,68 @@ async function startBrowserDaemon(toolState: ToolState): Promise<string | undefi
   log.info("browser daemon ready");
 }
 
-type BrowserRuntime = { binDir: string; env: Record<string, string> };
+const READY = "pullfrog-browser-ready";
 
-/** `open about:blank` starts the daemon and returns once it and the browser are ready. returns the failure, if any. */
-function openBlank(browser: BrowserRuntime): string | undefined {
-  const seed = spawnSync(join(browser.binDir, "agent-browser"), ["open", "about:blank"], {
-    env: browser.env,
-    stdio: "pipe",
-    encoding: "utf-8",
-    timeout: 30_000,
+/** holds the daemon's sandbox open: killing it ends the daemon and the browser. */
+let holderPid: number | undefined;
+
+/** starts the daemon in a sandbox that stays open after it. returns the failure, if any. */
+async function holdDaemon(params: { binDir: string; seal: boolean }): Promise<string | undefined> {
+  const env = buildEnv();
+  env.PATH = `${params.binDir}:${env.PATH ?? ""}`;
+  // `open` starts the daemon and returns once it and the browser are ready. a runner with no system
+  // Chrome, such as a self-hosted one, gets Chrome for Testing in agent-browser's own cache (#1855).
+  const open = "agent-browser open about:blank";
+  const systemChrome = findSystemChromePath();
+  const start = systemChrome ? open : `${open} || { agent-browser install && ${open}; }`;
+  const holder = spawnShell({
+    command: `{ ${start}; } 2>&1 && echo ${READY} && exec tail -f /dev/null`,
+    env,
+    cwd: process.cwd(),
+    stdio: ["ignore", "pipe", "ignore"],
+    seal: params.seal,
   });
-  if (seed.status === 0) {
-    log.debug(`seed command done (exit=0): ${(seed.stdout || "").trim()}`);
-    return undefined;
-  }
-  const output = (seed.stderr || seed.stdout || seed.error?.message || "unknown error").trim();
-  return `agent-browser open about:blank failed (exit=${seed.status}): ${output}`;
+  holderPid = holder.pid;
+
+  let output = "";
+  const timeoutMs = systemChrome ? 30_000 : 360_000;
+  const failure = await new Promise<string | undefined>((resolve) => {
+    const timer = setTimeout(() => resolve(`no answer in ${timeoutMs / 1000}s`), timeoutMs);
+    const settle = (reason?: string) => {
+      clearTimeout(timer);
+      resolve(reason);
+    };
+    holder.stdout?.on("data", (chunk) => {
+      output += chunk;
+      if (output.includes(READY)) settle();
+    });
+    holder.once("error", (error) => settle(error.message));
+    holder.once("close", (code) => settle(`exit=${code}`));
+  });
+  // neither may keep the action alive once the run is over
+  holder.stdout?.destroy();
+  holder.unref();
+  if (!failure) return undefined;
+  await killHolder();
+  return `agent-browser did not start (${failure}): ${output.trim()}`;
 }
 
-/** returns the failure, if any. a download, so it runs async rather than block the MCP server for minutes. */
-async function installChrome(browser: BrowserRuntime): Promise<string | undefined> {
-  const result = await yes.try(
-    spawn({
-      cmd: join(browser.binDir, "agent-browser"),
-      args: ["install"],
-      env: browser.env,
-      timeout: 300_000,
-      activityTimeout: 0,
-    })
-  );
-  if (result instanceof Error) return `agent-browser install failed: ${result.message}`;
-  if (result.exitCode === 0) return undefined;
-  return `agent-browser install failed (exit=${result.exitCode}): ${(result.stderr || result.stdout).trim()}`;
+async function killHolder(): Promise<void> {
+  if (holderPid) await killBackgroundProcesses([holderPid]);
+  holderPid = undefined;
 }
 
-export function closeBrowserDaemon(toolState: ToolState): void {
+export async function closeBrowserDaemon(toolState: ToolState): Promise<void> {
   const binDir = toolState.browserDaemon?.binDir;
   delete toolState.browserDaemon;
   starting = undefined;
-  if (!binDir) return;
-
-  try {
-    log.info("closing browser daemon...");
+  // outside CI there is no namespace to end, and the daemon left the holder's process group
+  if (binDir && getSandboxMethod() === "none") {
     spawnSync(join(binDir, "agent-browser"), ["close"], {
       env: filterEnv(),
-      stdio: "pipe",
+      stdio: "ignore",
       timeout: 10_000,
     });
-    log.info("browser daemon closed");
-  } catch {
-    // best-effort
   }
+  await killHolder();
 }

@@ -72,6 +72,7 @@ import {
 import { startGateServer } from "./gateServer.ts";
 import {
   AGENT_BIN_DIR_RELPATH,
+  CLAUDE_ASK_ALLOW,
   GIT_NATIVE_READ_DENY_CLAUDE,
   GIT_NATIVE_WRITE_DENY_CLAUDE,
 } from "./nativeFsDenies.ts";
@@ -1152,7 +1153,7 @@ const CLAUDE_SECRET_DENY_PATTERNS = [`/${PULLFROG_DATA_DIR}`];
  * patterns that cover every run's tmpdir and secret dirs, so every run writes
  * the same bytes (see wiki/security.md).
  */
-function buildClaudeSettings(): Record<string, unknown> {
+function buildClaudeSettings() {
   const toolDeny = CLAUDE_SECRET_DENY_PATTERNS.flatMap((pattern) =>
     ["Read", "Grep", "Edit", "Glob"].map((tool) => `${tool}(${pattern}/**)`)
   );
@@ -1233,10 +1234,13 @@ function buildClaudeSettings(): Record<string, unknown> {
  * is in force, which is why the PreToolUse gate is replicated into both.
  */
 function buildManagedSettings(): Record<string, unknown> {
+  const settings = buildClaudeSettings();
   return {
     allowManagedPermissionRulesOnly: true,
     allowManagedHooksOnly: true,
-    ...buildClaudeSettings(),
+    ...settings,
+    // the run bypasses permissions, so this reaches only an `ask_model` process, whose own list the first flag drops
+    permissions: { ...settings.permissions, allow: CLAUDE_ASK_ALLOW },
   };
 }
 
@@ -1273,7 +1277,8 @@ function installManagedSettings(): boolean {
     // what is lost here is `allowManagedPermissionRulesOnly`, so say precisely that.
     log.warning(
       `» failed to install managed settings (${err}) — the permission deny set and hooks still ` +
-        "apply by flag, but a repo's own permission rules load beside them. grant the " +
+        "apply by flag, but a repo's own permission rules load beside them, and its hooks too if " +
+        "this host has managed settings of its own. grant the " +
         "runner passwordless sudo, or make /etc/claude-code writable by the job user."
     );
     return false;

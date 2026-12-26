@@ -31,8 +31,8 @@ function numberLines(params: { text: string; offset: number; limit: number }) {
 
 /**
  * codex has no native read tool, so without the MCP shell it could not open a file at all
- * (#1623). reach is the checkouts plus what Pullfrog's own tools wrote for it — never the rest
- * of the tmpdir (askpass codes, the codex home) or anything else the action process can see.
+ * (#1623), and an `ask_model` answered by opencode has none either. reach is `openAgentReadable`'s:
+ * without a shell, the checkouts plus what Pullfrog's own tools wrote for it.
  */
 export function ReadFileTool(ctx: ToolContext) {
   return tool({

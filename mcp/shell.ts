@@ -59,7 +59,7 @@ type SpawnParams = {
  * `buildSandboxInvocation` in utils/sandbox.ts, shared with the sync MCP git path
  * so both carry one copy of the security-critical wrapper. The shell profile keeps
  * the `.git` read-only bind (gitWritable: false). */
-function spawnShell(params: SpawnParams): ChildProcess {
+export function spawnShell(params: SpawnParams): ChildProcess {
   const spawnOpts = { cwd: params.cwd, stdio: params.stdio, detached: true };
   const sandboxMethod = detectSandboxMethod();
   const ci = process.env.CI === "true";
@@ -294,7 +294,7 @@ Output is capped at ${MAX_OUTPUT_CHARS} chars: if exceeded, only the tail is ret
 
       // not a path through a directory of that name, such as the skill's own `agent-browser/SKILL.md`
       if (/agent-browser(?!\/)/.test(params.command)) {
-        const daemonError = await ensureBrowserDaemon(ctx.toolState);
+        const daemonError = await ensureBrowserDaemon({ toolState: ctx.toolState, seal });
         if (daemonError) {
           return {
             output: `browser daemon unavailable: ${daemonError}`,

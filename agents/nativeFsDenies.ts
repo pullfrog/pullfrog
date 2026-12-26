@@ -32,6 +32,8 @@
 //   - Claude: gitignore-style globs (`**` = recursive) per (tool, path) in
 //     managed-settings `permissions.deny`.
 
+import { pullfrogMcpName } from "../external.ts";
+
 /** worktree-relative blanket WRITE deny for the entire `.git` tree, in
  * OpenCode Wildcard dialect (`*` compiles to regex `.*`, matching `/`
  * recursively — see packages/core/src/util/wildcard.ts). spread into the
@@ -80,6 +82,21 @@ export const GIT_NATIVE_WRITE_DENY_CLAUDE: string[] = [
 export const GIT_NATIVE_READ_DENY_CLAUDE: string[] = CLAUDE_READ_TOOLS.map(
   (tool) => `${tool}(.git/config)`
 );
+
+/** claude-code's native tools an ask keeps: the file tools and the web, as the run's own agent has. */
+export const CLAUDE_ASK_TOOLS = [
+  "Read",
+  "Grep",
+  "Glob",
+  "Edit",
+  "Write",
+  "NotebookEdit",
+  "TodoWrite",
+  "WebFetch",
+  "WebSearch",
+];
+/** an ask's allow list. a Claude run's managed settings drop `--allowedTools`, so they carry it too. */
+export const CLAUDE_ASK_ALLOW = [...CLAUDE_ASK_TOOLS, `mcp__${pullfrogMcpName}`];
 
 /** the tools of every process outside the sandbox, first on its PATH (`narrowProcessPath` in action/utils/sandbox.ts). */
 export const AGENT_BIN_DIR_RELPATH = "agent-bin" as const;

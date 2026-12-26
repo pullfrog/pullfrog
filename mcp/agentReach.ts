@@ -16,6 +16,12 @@ function isUnder(root: string, real: string): boolean {
   return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
+/** the runner's command files, which the shell sees as an empty tmpfs and `/tmp` can hold on a self-hosted runner. */
+function isRunnerCommandFile(real: string): boolean {
+  const dir = join(process.env.RUNNER_TEMP ?? "", "_runner_file_commands");
+  return existsSync(dir) && isUnder(dir, real);
+}
+
 /** a checkout, a file a tool handed over, or, on a run with a shell, a temp dir that shell reads anyway.
  * the run's tmpdir rather than `$TMPDIR`, which can be `$RUNNER_TEMP`, whose command files the shell never sees. */
 function isReachable(ctx: ToolContext, real: string): boolean {
@@ -32,7 +38,7 @@ function isReachable(ctx: ToolContext, real: string): boolean {
   ];
   return (
     handedOver.some((path) => realpathSync(path) === real) ||
-    roots.some((root) => isUnder(root, real))
+    (roots.some((root) => isUnder(root, real)) && !isRunnerCommandFile(real))
   );
 }
 

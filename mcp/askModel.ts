@@ -2,11 +2,11 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
 import {
+  CLAUDE_ASK_ALLOW,
+  CLAUDE_ASK_TOOLS,
   GIT_NATIVE_READ_DENY_CLAUDE,
-  GIT_NATIVE_READ_DENY_OPENCODE,
   GIT_NATIVE_WRITE_DENY_CLAUDE,
 } from "../agents/nativeFsDenies.ts";
-import type { Sandbox } from "../agents/opencodeSession.ts";
 import {
   azureProvider,
   type OpenCodeConfig,
@@ -38,7 +38,7 @@ import { type CallableModel, callableModels } from "../utils/callableModels.ts";
 import { log } from "../utils/cli.ts";
 import { installPrivateSubscription, privateSecretDir } from "../utils/codexHome.ts";
 import { isIdleSubscription, loadStoredCredential } from "../utils/credentialPool.ts";
-import { installFromNpmTarball } from "../utils/install.ts";
+import { installFromNpmTarball, NPM_BOUNDED_CONFIG } from "../utils/install.ts";
 import { LOCAL_TOKEN_ENV, type McpEndpoint } from "../utils/localAuth.ts";
 import type { RunContextData } from "../utils/runContextData.ts";
 import { filterEnvForUntrustedCode, isSensitiveEnvName, proxyEnv } from "../utils/secrets.ts";
@@ -60,21 +60,9 @@ import { execute, tool } from "./shared.ts";
 const ASK_TIMEOUT_MS = 9 * 60_000;
 /** bounds what a prompt injection in a PR can spend on the account's other credentials. */
 const MAX_ASKS = 12;
-/** claude-code's native tools an ask keeps: the file tools and the web, as the run's own agent has. */
-const CLAUDE_ASK_TOOLS = [
-  "Read",
-  "Grep",
-  "Glob",
-  "Edit",
-  "Write",
-  "NotebookEdit",
-  "TodoWrite",
-  "WebFetch",
-  "WebSearch",
-];
 const FRAMING =
   "Another AI agent working in this repository asks for your independent answer. " +
-  "You have its pullfrog tools: run commands with the pullfrog shell tool, as the built-in shell is off. " +
+  "You have its pullfrog tools: where a built-in shell or file tool is missing or refused, use the pullfrog shell or read_file. " +
   "Pushing, posting to GitHub and the run's own state stay with that agent. Answer directly.\n\n";
 
 /**
@@ -332,6 +320,9 @@ function askServer(ctx: ToolContext): McpEndpoint {
 function isolatedEnv(ctx: ToolContext) {
   const home = mkdtempSync(join(ctx.tmpdir, "ask-model-"));
   const env: Record<string, string | undefined> = {
+    // opencode npm-installs `@opencode-ai/plugin` into this fresh HOME, and npm's audit of it took
+    // minutes of CPU and up to 7 GB, which cost the job its runner (`agents/opencode.ts` has the same)
+    ...NPM_BOUNDED_CONFIG,
     ...filterEnvForUntrustedCode(),
     ...proxyEnv(),
     HOME: home,
@@ -369,16 +360,9 @@ async function askOpenCode(ctx: ToolContext, ask: Ask): Promise<Answer> {
     env[ask.model.credential] = ask.value;
     if (ask.model.credential === "GEMINI_API_KEY") env.GOOGLE_GENERATIVE_AI_API_KEY = ask.value;
   }
-  // the run's own posture (buildSecurityConfig and its sandbox in opencode.ts): native bash stays
-  // listed only where Zen's free tier needs it, and off there, since `run` rejects every "ask", and the
-  // loop carries on past the rejection to the pullfrog shell rather than ending the turn unanswered.
   const config: OpenCodeConfig = {
-    permission: {
-      bash: reachesOpenCodeGateway(ask.model.resolve) ? "ask" : "deny",
-      edit: "deny",
-      read: "allow",
-      webfetch: "allow",
-    },
+    snapshot: false, // nothing reads them, and they diff the checkout every step
+    // `run` rejects every "ask" below, and the loop carries on past it rather than end the turn unanswered
     experimental: { continue_loop_on_deny: true },
     enabled_providers: [getModelProvider(ask.model.resolve)],
     provider: {
@@ -394,18 +378,22 @@ async function askOpenCode(ctx: ToolContext, ask: Ask): Promise<Answer> {
       },
     },
   };
-  // no native edits: the sandboxed shell writes the checkout, and `--pure` drops the gate that would judge one
-  const sandbox: Sandbox = {
-    external_directory: {
-      "*": "deny",
-      "/tmp/*": "allow",
-      [`${ctx.tmpdir}/*`]: "allow",
-    },
-    read: { "*": "allow", ...GIT_NATIVE_READ_DENY_OPENCODE },
-    edit: { "*": "deny" },
+  // files are read and written through the ask server alone, whose shell is sandboxed: a native tool runs
+  // out here and follows a symlink wherever it leads. Zen's free tier refuses a request that does not
+  // list these four (see buildSecurityConfig in opencode.ts), so there they stay listed and off.
+  const native = reachesOpenCodeGateway(ask.model.resolve) ? "ask" : "deny";
+  const permission = {
+    "*": "deny",
+    [`${pullfrogMcpName}_*`]: "allow",
+    webfetch: "allow",
+    websearch: "allow",
+    bash: native,
+    glob: native,
+    grep: native,
+    read: native,
   };
   env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
-  env.OPENCODE_PERMISSION = JSON.stringify(sandbox);
+  env.OPENCODE_PERMISSION = JSON.stringify(permission);
   // the checkout is untrusted by now: its opencode.json could start a local MCP server with this env
   env.OPENCODE_DISABLE_PROJECT_CONFIG = "1";
   const args = ["run", "--pure", "--format", "json", "-m", ask.model.resolve];
@@ -516,7 +504,7 @@ async function askClaude(ctx: ToolContext, ask: Ask): Promise<Answer> {
       "--permission-mode",
       "dontAsk",
       "--allowedTools",
-      [...CLAUDE_ASK_TOOLS, `mcp__${pullfrogMcpName}`].join(","),
+      CLAUDE_ASK_ALLOW.join(","),
       "--disallowedTools",
       [...GIT_NATIVE_READ_DENY_CLAUDE, ...GIT_NATIVE_WRITE_DENY_CLAUDE].join(","),
       "--no-session-persistence",
