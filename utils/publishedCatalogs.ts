@@ -182,25 +182,25 @@ function freeZenPromos(ctx: Ctx): Record<string, ModelDef> {
   const promos = Object.entries(ctx.catalogs.modelsDev.opencode?.models ?? {}).flatMap(
     ([id, model]): [string, ModelDef][] => {
       const resolve = `opencode/${id}`;
-      if (
-        !id.endsWith("-free") ||
-        listed.has(resolve) ||
-        zen[id] ||
-        !isZeroCost(model) ||
-        !model.tool_call ||
-        DECLINED_FREE_ZEN.some((prefix) => id.startsWith(prefix)) ||
-        isFreeTwin(ctx, model)
-      ) {
-        return [];
-      }
+      if (!id.endsWith("-free") || zen[id]) return [];
       const def: ModelDef = {
         displayName: (model.name ?? id).replace(/ Free$/, ""),
         description: "Free on Zen for a limited time; data may be used to improve it",
         resolve,
         isFree: true,
       };
-      const dead = model.status === "deprecated" || !isServed(ctx, resolve);
-      return [[id, dead ? { ...def, fallback: FREE_ZEN_FALLBACK } : def]];
+      // before the checks on what to offer: a promo can gain a paid twin, or an entry of its own, after
+      // someone picks it
+      if (model.status === "deprecated" || !isServed(ctx, resolve)) {
+        return [[id, { ...def, fallback: FREE_ZEN_FALLBACK }]];
+      }
+      const offered =
+        !listed.has(resolve) &&
+        isZeroCost(model) &&
+        model.tool_call &&
+        !DECLINED_FREE_ZEN.some((prefix) => id.startsWith(prefix)) &&
+        !isFreeTwin(ctx, model);
+      return offered ? [[id, def]] : [];
     }
   );
   return Object.fromEntries(promos);
