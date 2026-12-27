@@ -248,14 +248,14 @@ function isNotYetServed(error: unknown): boolean {
  */
 function prefetchPackage(params: {
   context: RuntimeContext;
-  npxPath: string;
+  npx: Launcher;
   packageSpec: string;
 }): void {
   for (let attempt = 0; ; attempt++) {
     try {
       execFileSync(
-        params.npxPath,
-        ["--yes", "--package", params.packageSpec, "--", "node", "-e", "0"],
+        params.npx.command,
+        [...params.npx.args, "--yes", "--package", params.packageSpec, "--", "node", "-e", "0"],
         {
           cwd: mkdtempSync(join(tmpdir(), "pullfrog-bootstrap-")),
           stdio: ["ignore", "ignore", "pipe"],
@@ -316,38 +316,47 @@ async function resolvePackageSpec(): Promise<string> {
   }
 }
 
+interface Launcher {
+  command: string;
+  args: string[];
+}
+
+/** the hash is what lets a corepack older than npm's current signing key accept it. */
+const COREPACK_NPX =
+  "npx@11.21.3+sha512.e427fe8c4f9772d6e11ffce338ea970be8adcbb79e73f4e4938425dfcb5feb0fb586da76c183c7984e1cd51d44b370d8db6ec0735e3e48bae5609c2406271b4e";
+
+/**
+ * The runner's own npx, else corepack's. Every CLI a run installs needs an npm, which the CLI takes
+ * from the npx that launched it, so a runner with only corepack gets npm's from there too.
+ */
+function resolveNpx(env: NodeJS.ProcessEnv): Launcher | null {
+  // `verify` here and not in `requireExecutable`: this is the one resolution
+  // whose failure is unattributable, because a broken launcher dies before any
+  // of our logging exists. see #1084.
+  const npxPath = resolveExecutable({ command: "npx", env, verify: true });
+  if (npxPath) return { command: npxPath, args: [] };
+  const corepackPath = resolveExecutable({ command: "corepack", env, verify: true });
+  if (!corepackPath) return null;
+  console.warn("» npx not found, using corepack's");
+  return { command: corepackPath, args: [COREPACK_NPX] };
+}
+
 async function runPackageCli(
   context: RuntimeContext,
   packageSpec: string,
   cliArgs: string[]
 ): Promise<void> {
-  // `verify` here and not in `requireExecutable`: this is the one resolution
-  // whose failure is unattributable, because a broken launcher dies before any
-  // of our logging exists. see #1084.
-  const npxPath = resolveExecutable({ command: "npx", env: context.env, verify: true });
-  if (npxPath) {
-    console.log(`» running ${packageSpec} via ${npxPath}`);
-    prefetchPackage({ context, npxPath, packageSpec });
+  const npx = resolveNpx(context.env);
+  if (npx) {
+    console.log(`» running ${packageSpec} via ${npx.command}`);
+    prefetchPackage({ context, npx, packageSpec });
     // npx runs the package through `sh -c`, and Ubuntu's sh stays its parent and drops the signals
     // npx forwards. `exec` makes the CLI replace that shell; Windows' cmd has no such word
     const args =
       process.platform === "win32"
         ? [packageSpec, ...cliArgs]
         : ["--package", packageSpec, "-c", ["exec", "pullfrog", ...cliArgs].join(" ")];
-    await runCommand({ context, command: npxPath, args: ["--yes", ...args] });
-    return;
-  }
-
-  const corepackPath = resolveExecutable({ command: "corepack", env: context.env, verify: true });
-  if (corepackPath) {
-    // corepack latches the first `latest` it sees and cannot launch a pnpm newer than itself (#1633)
-    const pnpm = actionPackageJson.packageManager;
-    console.warn(`» npx not found, using corepack ${pnpm.split("+")[0]} dlx`);
-    await runCommand({
-      context,
-      command: corepackPath,
-      args: [pnpm, "dlx", packageSpec, ...cliArgs],
-    });
+    await runCommand({ context, command: npx.command, args: [...npx.args, "--yes", ...args] });
     return;
   }
 
