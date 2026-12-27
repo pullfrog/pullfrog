@@ -4,7 +4,7 @@ import type { ToolState } from "../toolState.ts";
 import { CredentialPoolRefusedError, subscriptionLimits } from "./apiKeys.ts";
 import { log } from "./cli.ts";
 import { patchWorkflowRunFields } from "./patchWorkflowRunFields.ts";
-import { chatgptPlanRefusal } from "./providerErrors.ts";
+import { chatgptPlanRefusal, statedReset } from "./providerErrors.ts";
 import { isRouterSpendFailure, isUsageLimitFailure } from "./runErrorRenderer.ts";
 import { subscriptionFor, subscriptionNameSchema } from "./subscriptionCredentials.ts";
 import { probeSubscription } from "./subscriptionProbe.ts";
@@ -51,10 +51,11 @@ async function usageLimitResets(ctx: ReportCtx, error: unknown) {
   if (!isUsageLimitFailure({ errorMessage, agentDiagnostic, skippedLimit })) return null;
   if (chatgptPlanRefusal(errorMessage)) return [skippedLimit?.resetAt];
   // claude-code reports the window that refused it, which its preflight can pass (#1766)
-  return [ctx.toolState.limitResetAt ?? (await probeReset(ctx.toolState))];
+  const reported = ctx.toolState.limitResetAt ?? statedReset(errorMessage);
+  return [reported ?? (await probeReset(ctx.toolState))];
 }
 
-/** an agent that reports no reset leaves only prose, so ask the subscription, as the pool does at startup. */
+/** when neither the agent nor the message gives a reset time, ask the subscription, as the pool does at startup. */
 async function probeReset(toolState: ToolState): Promise<Date | undefined> {
   if (!toolState.model) return undefined;
   const name = subscriptionNameSchema.safeParse(subscriptionFor(toolState.model)?.env);

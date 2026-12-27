@@ -163,11 +163,15 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   // headers (no separator between "rate" and "limit") which routinely
   // appear in dumped 401 / 4xx error JSON.
   { regex: /\brate[_ ]limit/i, label: "rate limited" },
-  // any other capped window that says it resets, such as an OpenAI-compatible relay's plan (#1842):
-  // `Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-13 03:18:49`. after the rate
-  // limits, since a per-minute one can say its limit resets too. the same plan's Chinese wording is
-  // `已达到 5 小时的使用上限。您的限额将在 2026-12-20 16:09:14 重置。` (#1926).
-  { regex: /\byour limit will reset\b|您的限额将在.+?重置/i, label: PROVIDER_USAGE_LIMIT_LABEL },
+  // any other capped window that says when it resets, such as a relay's plan (#1842) or Fireworks' (#1980):
+  // `Your limit will reset at 2026-12-13 03:18:49`, `usage cap has been reached. It resets on December 26, …`.
+  // after the rate limits, since a per-minute one can say its limit resets too.
+  {
+    regex: /\b(?:limit|cap|budget)\b[^\n]{0,120}?\b(?:will reset|resets (?:on|at|in))\b/i,
+    label: PROVIDER_USAGE_LIMIT_LABEL,
+  },
+  // Z.ai's plan in Chinese: `已达到 5 小时的使用上限。您的限额将在 2026-12-20 16:09:14 重置。` (#1926).
+  { regex: /您的限额将在.+?重置/, label: PROVIDER_USAGE_LIMIT_LABEL },
   { regex: /\bRESOURCE_EXHAUSTED\b/, label: "quota exhausted" },
   // Google gRPC `INTERNAL` status. word-boundary anchors reject
   // `INTERNAL_SERVER_ERROR` (HTTP 500 message that may appear in unrelated
@@ -296,6 +300,20 @@ export function isProviderBillingExhausted(text: string): boolean {
 /** A capped subscription window or a configured usage limit — see `PROVIDER_USAGE_LIMIT_LABEL`. */
 export function isProviderUsageLimit(text: string): boolean {
   return findProviderErrorMatch(text)?.label === PROVIDER_USAGE_LIMIT_LABEL;
+}
+
+/**
+ * when a usage limit's own message says it resets, read only from a full date in UTC: Fireworks'
+ * `It resets on December 26, 2026 at 7:12 PM UTC`, Vercel's `It resets in 2h 36m (2026-12-26T20:59:53Z)`.
+ * an offset such as `UTC+8` is another zone, so it is not read.
+ */
+export function statedReset(text: string): Date | undefined {
+  const date =
+    /\b(?:will reset|resets)\b[^\n]{0,30}?\b(20\d\d-\d\d-\d\d[T ][\d:.]+ ?(?:Z|UTC)|[A-Z][a-z]+ \d{1,2}, 20\d\d at [\d:]+ [AP]M UTC)\b(?! ?[+-]\d)/.exec(
+      text
+    )?.[1];
+  const ms = Date.parse(date?.replace(" at ", " ") ?? "");
+  return Number.isNaN(ms) ? undefined : new Date(ms);
 }
 
 /**

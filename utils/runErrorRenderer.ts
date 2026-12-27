@@ -105,6 +105,7 @@ import {
   isTransientUpstreamError,
   OPENCODE_BUDGET_PATTERN,
   PROVIDER_USAGE_LIMIT_LABEL,
+  statedReset,
 } from "./providerErrors.ts";
 import { subscriptionFor } from "./subscriptionCredentials.ts";
 import type { SubscriptionLimit } from "./subscriptionProbe.ts";
@@ -350,9 +351,10 @@ function formatProviderUsageLimit(ctx: RenderContext): string {
   // opencode's Go cap: `It will reset in 4 days.`
   // and since #1759: `usage limit reached (monthly, resets in 4h 34m)`.
   // a relay's capped plan names a time in its own clock: `Your limit will reset at 2026-12-13 03:18:49` (#1842).
-  const reset = /(?:will reset|resets) (in|at) ([^.()]+)/i.exec(ctx.errorMessage);
-  const said = ctx.limitResetAt
-    ? `it resets at ${formatReset(ctx.limitResetAt)}`
+  const reset = /(?:will reset|resets) (in|at|on) ([^.()]+)/i.exec(ctx.errorMessage);
+  const resetAt = ctx.limitResetAt ?? statedReset(ctx.errorMessage);
+  const said = resetAt
+    ? `it resets at ${formatReset(resetAt)}`
     : tryAgainAt
       ? `to try again at ${tryAgainAt}`
       : reset && `it resets ${reset[1]} ${reset[2]?.trim()}`;
