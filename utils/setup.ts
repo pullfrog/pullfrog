@@ -1,13 +1,5 @@
 import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as core from "@actions/core";
@@ -17,6 +9,7 @@ import { requireRepoState, type ToolState } from "../toolState.ts";
 import { log } from "./cli.ts";
 import type { OctokitWithPlugins } from "./github.ts";
 import { isInsideDocker } from "./globals.ts";
+import { endNpmConfigSearch } from "./install.ts";
 import { trustedBinary } from "./sandbox.ts";
 import { saveSecretState } from "./secretCommands.ts";
 import { $ } from "./shell.ts";
@@ -41,9 +34,7 @@ export function createTempDirectory(): { path: string; [Symbol.dispose]: () => v
   const path = mkdtempSync(join(tmpdir(), TEMP_DIR_PREFIX));
   // the sandbox binds these writable inside a read-only tmpdir, where a command cannot make them itself
   for (const dir of AGENT_WRITABLE_TMPDIR_RELPATHS) mkdirSync(join(path, dir));
-  // OpenCode V1 runs npm in its own process, which takes its config from the nearest directory up with
-  // a package.json: this keeps that search in here
-  writeFileSync(join(path, "package.json"), "{}\n");
+  endNpmConfigSearch(path);
   process.env.PULLFROG_TEMP_DIR = path;
   log.info(`» created temp dir at ${path}`);
   // a cancelled run never disposes (see wiki/action-bootstrap.md), so the `post:`

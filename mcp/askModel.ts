@@ -39,7 +39,7 @@ import { type CallableModel, callableModels } from "../utils/callableModels.ts";
 import { log } from "../utils/cli.ts";
 import { installPrivateSubscription, privateSecretDir } from "../utils/codexHome.ts";
 import { isIdleSubscription, loadStoredCredential } from "../utils/credentialPool.ts";
-import { NPM_BOUNDED_CONFIG } from "../utils/install.ts";
+import { endNpmConfigSearch, NPM_BOUNDED_CONFIG } from "../utils/install.ts";
 import { LOCAL_TOKEN_ENV, type McpEndpoint } from "../utils/localAuth.ts";
 import type { RunContextData } from "../utils/runContextData.ts";
 import { filterEnvForUntrustedCode, isSensitiveEnvName, proxyEnv } from "../utils/secrets.ts";
@@ -319,6 +319,7 @@ function askServer(ctx: ToolContext): McpEndpoint {
 /** a private HOME, and no credential but the one this call is billed to. */
 function isolatedEnv(ctx: ToolContext) {
   const home = mkdtempSync(join(ctx.tmpdir, "ask-model-"));
+  endNpmConfigSearch(home);
   const env: Record<string, string | undefined> = {
     // opencode npm-installs `@opencode-ai/plugin` into this fresh HOME, and npm's audit of it took
     // minutes of CPU and up to 7 GB, which cost the job its runner (`agents/opencode.ts` has the same)

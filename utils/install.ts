@@ -7,6 +7,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -69,6 +70,22 @@ export const NPM_BOUNDED_CONFIG = {
   npm_config_fetch_timeout: "30000",
   npm_config_fetch_retries: "1",
 };
+
+/**
+ * OpenCode V1 runs npm in its own process, under `.cache` and `.config`. npm takes its config from the
+ * nearest directory up with a package.json, or from one above that lists it as a workspace. It stops at
+ * the first workspace root it finds, so each of the two is one.
+ */
+export function endNpmConfigSearch(home: string): void {
+  for (const dir of [join(home, ".cache"), join(home, ".config")]) {
+    mkdirSync(join(dir, "opencode"), { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      `${JSON.stringify({ workspaces: ["opencode", "opencode/packages/**"] })}\n`
+    );
+    writeFileSync(join(dir, "opencode", "package.json"), "{}\n");
+  }
+}
 
 /**
  * The directory of a working `npm-cli.js` and `npx-cli.js`: the npm whose `npx` launched this CLI,

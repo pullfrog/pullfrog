@@ -42,12 +42,13 @@ function resolveSkillPath(name: string): string {
  * running, without coupling skills.ts to agent identity.
  *
  * verified empirically (PR #565):
- *   - OpenCode registers skills from `$HOME/.agents/skills/` and `.opencode/skills/`.
+ *   - OpenCode registers skills from `$HOME/.agents/skills/`. never write `$HOME/.opencode/`:
+ *     V1 runs npm in it, and npm looks for its config above the home (see `endNpmConfigSearch`).
  *   - Claude Code only registers skills from `$HOME/.claude/skills/` —
  *     it does NOT scan `.agents/skills/`, so writing only there leaves the
  *     skill on disk but invisible to Claude's `Skill` tool.
  */
-const SKILL_TARGET_DIRS = [".opencode/skills", ".claude/skills", ".agents/skills"] as const;
+const SKILL_TARGET_DIRS = [".claude/skills", ".agents/skills"] as const;
 
 /**
  * write all bundled skills into the fake HOME so OpenCode / Claude Code discover

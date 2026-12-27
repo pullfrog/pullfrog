@@ -129,7 +129,9 @@ export async function startGitAuthServer(tmpdir: string): Promise<GitAuthServer>
 
   function writeAskpassScript(code: string): string {
     const scriptId = randomUUID();
-    const scriptName = `askpass-${scriptId}.js`;
+    // `.cjs`: for a `.js`, node 24 fails on a package.json in any directory above that the git path
+    // sandbox does not let it read, such as one left in /tmp
+    const scriptName = `askpass-${scriptId}.cjs`;
     const scriptPath = join(tmpdir, scriptName);
 
     // standalone node script — no project dependencies.
