@@ -316,20 +316,6 @@ function formatProviderBillingExhausted(ctx: RenderContext): string {
     });
   }
 
-  // a Console-set spend cap is not an empty wallet — topping up clears nothing,
-  // and the provider already told us when access comes back. see #1208.
-  const spendCap = findAnthropicSpendCap(ctx.errorMessage);
-  if (spendCap) {
-    const regains = spendCap.regainAt ? `Access returns on **${spendCap.regainAt}**. ` : "";
-    const anthropic = PROVIDER_DASHBOARDS.anthropic;
-    return renderFailure({
-      headline: "Your Anthropic account has reached its API spend limit.",
-      detail: `${regains}This is a limit set in your Anthropic Console, not an empty balance; raise or remove it to run before then.`,
-      details: providerResponse(ctx),
-      links: anthropic ? [{ label: "Anthropic billing settings", url: anthropic.billing }] : [],
-    });
-  }
-
   return renderFailure({
     headline: `Your ${ctx.account.phrase} is out of credit.`,
     detail: "Top it up, then re-trigger Pullfrog.",
@@ -346,6 +332,20 @@ function formatProviderBillingExhausted(ctx: RenderContext): string {
  * their own; a Zen pay-as-you-go workspace limit is one the user set.
  */
 function formatProviderUsageLimit(ctx: RenderContext): string {
+  // a Console-set spend cap is not an empty wallet — topping up clears nothing,
+  // and the provider already told us when access comes back. see #1208.
+  const spendCap = findAnthropicSpendCap(ctx.errorMessage);
+  if (spendCap) {
+    const regains = spendCap.regainAt ? `Access returns on **${spendCap.regainAt}**. ` : "";
+    const anthropic = PROVIDER_DASHBOARDS.anthropic;
+    return renderFailure({
+      headline: "Your Anthropic account has reached its API spend limit.",
+      detail: `${regains}This is a limit set in your Anthropic Console, not an empty balance; raise or remove it to run before then.`,
+      details: providerResponse(ctx),
+      links: anthropic ? [{ label: "Anthropic billing settings", url: anthropic.billing }] : [],
+    });
+  }
+
   // the Codex CLI names the reset in the runner's own clock: `try again at 7:58 AM`.
   const tryAgainAt = /try again at (\d{1,2}:\d{2}\s*[AP]M)/i.exec(ctx.errorMessage)?.[1];
   // opencode's Go cap: `It will reset in 4 days.`

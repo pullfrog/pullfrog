@@ -124,10 +124,10 @@ describe("detectProviderError", () => {
       expect(detectProviderError(stderr)).toBe("provider billing exhausted");
     });
 
-    it("classifies Anthropic's Console spend cap as billing exhausted (#1208)", () => {
+    it("classifies Anthropic's Console spend cap as a usage limit (#1208)", () => {
       const stderr =
         "API Error: 400 You have reached your specified API usage limits. You will regain access on 2026-09-01 at 00:00 UTC.";
-      expect(detectProviderError(stderr)).toBe("provider billing exhausted");
+      expect(detectProviderError(stderr)).toBe("provider usage limit reached");
       expect(findAnthropicSpendCap(stderr)?.regainAt).toBe("2026-09-01 at 00:00 UTC");
     });
 

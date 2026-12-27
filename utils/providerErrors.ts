@@ -87,10 +87,6 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
     label: PROVIDER_BILLING_EXHAUSTED_LABEL,
   },
   { regex: /generate_content_free_tier_requests/i, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
-  // Anthropic's Console spend cap. its noun is "API usage limits", which none of
-  // the wallet-shaped patterns above reach, and its 400 sits nowhere near a
-  // `status:` key either — so the whole message was dropped on the floor (#1208).
-  { regex: ANTHROPIC_SPEND_CAP_PATTERN, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
   // OpenCode Zen / Codex-subscription cap: `AI_APICallError: The usage limit has
   // been reached`. Its noun is "usage limit" with no "rate", no status code and
   // no wallet wording, so every pattern here missed it and `lastProviderError`
@@ -108,6 +104,9 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   // `OpenCode Go usage limit reached (monthly, resets in 4h 34m)` (#1759). the free tier is below.
   { regex: /(?<!free )usage limit reached/i, label: PROVIDER_USAGE_LIMIT_LABEL },
   { regex: OPENCODE_BUDGET_PATTERN, label: PROVIDER_USAGE_LIMIT_LABEL },
+  // Anthropic's Console spend cap, which names the date it lifts. its 400 sits nowhere near a
+  // `status:` key, so no status pattern below reads it (#1208).
+  { regex: ANTHROPIC_SPEND_CAP_PATTERN, label: PROVIDER_USAGE_LIMIT_LABEL },
   // Vercel's AI Gateway plan, whose 5-hour window is a 429 and whose monthly credit is a 403:
   // `Your Vercel Token Pass 5-hour limit is used up. It resets in 2h 36m (…)`, `… credits are used up until …`.
   {
@@ -304,12 +303,13 @@ export function isProviderUsageLimit(text: string): boolean {
 
 /**
  * when a usage limit's own message says it resets, read only from a full date in UTC: Fireworks'
- * `It resets on December 26, 2026 at 7:12 PM UTC`, Vercel's `It resets in 2h 36m (2026-12-26T20:59:53Z)`.
+ * `It resets on December 26, 2026 at 7:12 PM UTC`, Vercel's `It resets in 2h 36m (2026-12-26T20:59:53Z)`,
+ * Anthropic's `You will regain access on 2027-01-01 at 00:00 UTC`.
  * an offset such as `UTC+8` is another zone, so it is not read.
  */
 export function statedReset(text: string): Date | undefined {
   const date =
-    /\b(?:will reset|resets)\b[^\n]{0,30}?\b(20\d\d-\d\d-\d\d[T ][\d:.]+ ?(?:Z|UTC)|[A-Z][a-z]+ \d{1,2}, 20\d\d at [\d:]+ [AP]M UTC)\b(?! ?[+-]\d)/.exec(
+    /\b(?:will reset|resets|regain access)\b[^\n]{0,30}?\b(20\d\d-\d\d-\d\d(?:T| (?:at )?)[\d:.]+ ?(?:Z|UTC)|[A-Z][a-z]+ \d{1,2}, 20\d\d at [\d:]+ [AP]M UTC)\b(?! ?[+-]\d)/.exec(
       text
     )?.[1];
   const ms = Date.parse(date?.replace(" at ", " ") ?? "");
