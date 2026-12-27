@@ -108,6 +108,8 @@ writeFileSync(cliPath, `#!/usr/bin/env node\n${cliContent}`);
 // them via readFileSync. source-mode runs (PULLFROG_FORCE_LOCAL_CLI=1) read
 // directly from action/skills/ instead. see utils/skills.ts.
 cpSync("./skills", "./dist/skills", { recursive: true });
+const browserSkill = "skills/agent-browser/SKILL.md";
+cpSync(`./node_modules/agent-browser/${browserSkill}`, `./dist/${browserSkill}`);
 
 // the Landlock helper binaries, without their source and build script. see utils/pathSandbox.ts.
 cpSync("./sandbox", "./dist/sandbox", {

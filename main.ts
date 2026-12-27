@@ -340,8 +340,7 @@ export async function main(): Promise<MainResult> {
   });
   const installOpenCode = async () => {
     const cliPath = await agents.opencode.install();
-    // not alongside the install: its `spawnSync` tar extraction blocks the event loop, which spent the
-    // download's timeout on every first attempt on a hosted runner
+    // not alongside the install, whose 60-120 MB download would take the bandwidth its short timeout needs
     await seedModelsCatalog(tmpdir);
     return cliPath;
   };

@@ -19,12 +19,11 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { config } from "dotenv";
+import { installClaudeCli } from "../agents/cliInstalls.ts";
 import { opencodeGeneration } from "../agents/opencodeGeneration.ts";
 import { installOpencodeCli } from "../agents/opencodeShared.ts";
 import { modelAliases, resolveCliModel } from "../models.ts";
-import { installFromNpmTarball } from "../utils/install.ts";
 import { openCodeHomeEnv, seedModelsCatalog } from "../utils/openCodeModels.ts";
-import { getDevDependencyVersion } from "../utils/version.ts";
 
 config({ path: join(import.meta.dirname, "..", ".env") });
 config({ path: join(import.meta.dirname, "..", "..", ".env") });
@@ -82,15 +81,7 @@ async function plan(slug: string): Promise<Plan> {
   // (openai, google, xai, deepseek, moonshot, opencode, openrouter) runs through
   // opencode. mirrors the inline classification in list-aliases.ts toMatrixEntry().
   if (slug.startsWith("anthropic/")) {
-    const cliPath = await installFromNpmTarball({
-      packageName: "@anthropic-ai/claude-code",
-      version: getDevDependencyVersion("@anthropic-ai/claude-code"),
-      // 2.1.113+ ships a native binary (bin/claude.exe) wired up from
-      // platform-specific optionalDependencies by the package postinstall;
-      // installDependencies runs that postinstall. mirrors opencode below.
-      executablePath: "bin/claude.exe",
-      installDependencies: true,
-    });
+    const cliPath = await installClaudeCli();
     // claude expects a bare model id (e.g. "claude-sonnet-5"), not "anthropic/claude-sonnet-5"
     const bareModel = cliModel.split("/").slice(1).join("/");
     // mirror production: claude.ts passes `--effort <level>` for every model with

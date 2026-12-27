@@ -120,9 +120,9 @@ let narrowedPath: string | undefined;
  *
  * `agent-bin` holds what may otherwise live only in such a directory, and every CLI we install. `node`
  * is a copy: a symlink follows whatever later replaces the original, and a hard link shares its inode,
- * leaving only the kernel's refusal to write to a running binary. `npm` and `npx` serve installs that
- * finish before the agent starts and a repo's own MCP servers, whose commands are not ours to pin. this
- * runs before the first sandboxed command, which could otherwise create these paths itself.
+ * leaving only the kernel's refusal to write to a running binary. `npm` and `npx` serve a repo's own MCP
+ * servers, whose commands are not ours to pin. this runs before the first sandboxed command, which
+ * could otherwise create these paths itself.
  */
 export function narrowProcessPath(tempDir: string): void {
   if (process.env.CI !== "true" || process.platform !== "linux") return;

@@ -42,13 +42,12 @@ import {
 import { preflightClaudeSubscription } from "../utils/claudeSubscription.ts";
 import { formatJsonValue, log } from "../utils/cli.ts";
 import { PULLFROG_DATA_DIR } from "../utils/codexHome.ts";
-import { installFromNpmTarball } from "../utils/install.ts";
 import { LOCAL_TOKEN_ENV } from "../utils/localAuth.ts";
 import { findProviderErrorMatch } from "../utils/providerErrors.ts";
 import { resolveRunEffort } from "../utils/runEffort.ts";
 import { trustedBinary } from "../utils/sandbox.ts";
 import { TEMP_DIR_PREFIX } from "../utils/setup.ts";
-import { addSkill, installBundledSkills } from "../utils/skills.ts";
+import { installBundledSkills } from "../utils/skills.ts";
 import {
   DEFAULT_MAX_RETAINED_BYTES,
   SPAWN_ACTIVITY_TIMEOUT_CODE,
@@ -58,7 +57,6 @@ import {
 } from "../utils/subprocess.ts";
 import { ThinkingTimer } from "../utils/timer.ts";
 import type { TodoTracker } from "../utils/todoTracking.ts";
-import { getDevDependencyVersion } from "../utils/version.ts";
 import { applyClaudeVertexEnv } from "../utils/vertex.ts";
 import {
   buildClaudePretoolGateSettings,
@@ -69,6 +67,7 @@ import {
   CLAUDE_SETTINGS_FILENAME,
   CLAUDE_STOP_HOOK_FILENAME,
 } from "./claudePretoolGate.ts";
+import { installClaudeCli } from "./cliInstalls.ts";
 import { startGateServer } from "./gateServer.ts";
 import {
   AGENT_BIN_DIR_RELPATH,
@@ -95,18 +94,6 @@ import {
   logTokenTable,
   MAX_STDERR_LINES,
 } from "./shared.ts";
-
-async function installClaudeCli(): Promise<string> {
-  return await installFromNpmTarball({
-    packageName: "@anthropic-ai/claude-code",
-    version: getDevDependencyVersion("@anthropic-ai/claude-code"),
-    // 2.1.113+ ships a native binary (bin/claude.exe) instead of cli.js; the
-    // package postinstall copies it from the platform optionalDependency, so we
-    // need installDependencies to run that postinstall.
-    executablePath: "bin/claude.exe",
-    installDependencies: true,
-  });
-}
 
 /**
  * Native claude-code tools that execute arbitrary shell/code and therefore
@@ -1346,14 +1333,6 @@ export const claude = agent({
     };
 
     mkdirSync(join(homeEnv.XDG_CONFIG_HOME, "claude"), { recursive: true });
-
-    const agentBrowserVersion = getDevDependencyVersion("agent-browser");
-    addSkill({
-      ref: `vercel-labs/agent-browser@v${agentBrowserVersion}`,
-      skill: "agent-browser",
-      env: homeEnv,
-      agent: "claude-code",
-    });
 
     installBundledSkills({ home: homeEnv.HOME });
 

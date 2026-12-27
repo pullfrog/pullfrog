@@ -66,8 +66,7 @@ async function startBrowserDaemon(params: BrowserParams): Promise<string | undef
   log.info(`installing agent-browser@${agentBrowserVersion}...`);
   let cli: string;
   try {
-    // this runs on the agent's demand, when the npm it would use is the agent's to rewrite. a tarball
-    // needs no npm, and lands where the agent cannot reach what this process then runs.
+    // this runs on the agent's demand, and lands where the agent cannot reach what this process then runs
     cli = await installFromNpmTarball({
       packageName: "agent-browser",
       version: agentBrowserVersion,

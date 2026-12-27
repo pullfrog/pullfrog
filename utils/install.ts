@@ -4,8 +4,8 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
+  renameSync,
   rmSync,
-  statSync,
   symlinkSync,
 } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
@@ -22,9 +22,6 @@ export interface InstallFromNpmTarballParams {
   packageName: string;
   version: string;
   executablePath: string;
-  installDependencies?: boolean;
-  /** leave the platform packages to the postinstall, which fetches the one this machine runs when npm took none. */
-  binaryFromPostinstall?: boolean;
 }
 
 export interface InstallFromCurlParams {
@@ -112,20 +109,17 @@ export function linkNpm(dir: string): void {
 }
 
 /**
- * Install a CLI tool from an npm package tarball
- * Downloads the tarball, extracts it to a temp directory, and returns the path to the CLI executable
- * The temp directory will be cleaned up by the OS automatically
+ * Install a CLI tool from an npm package tarball, and return the path to its executable.
+ *
+ * it takes the one package it is given and never runs npm, so a CLI whose binary is in a platform
+ * package names that package. see wiki/security.md, "launcher binaries".
  */
 export async function installFromNpmTarball(params: InstallFromNpmTarballParams): Promise<string> {
   const tempDir = process.env.PULLFROG_TEMP_DIR;
   if (!tempDir) throw new Error("PULLFROG_TEMP_DIR is not set");
 
-  // one extraction root per package. npm tarballs all unpack to `package/`, so a
-  // shared root leaves several CLIs interleaved in one tree and runs each
-  // `npm install --production` against the previous package's manifest — which
-  // prunes the earlier CLI's own dependencies. main.ts installs opencode for
-  // model introspection on every run, so this collides with whichever harness
-  // then installs. sealed, since these run outside the sandbox, some of them again mid-run.
+  // one extraction root per package, since npm tarballs all unpack to `package/`. sealed, since these
+  // run outside the sandbox, some of them again mid-run.
   const packageRoot = join(
     tempDir,
     AGENT_BIN_DIR_RELPATH,
@@ -138,37 +132,23 @@ export async function installFromNpmTarball(params: InstallFromNpmTarballParams)
     return cliPath;
   }
 
-  const installed = await yes.try(installTarball({ ...params, packageRoot, cliPath }));
-  if (installed instanceof Error) {
-    // a failed attempt can leave the tarball's placeholder at `cliPath` for the check above to return
-    rmSync(packageRoot, { recursive: true, force: true });
-    throw installed;
-  }
+  await installTarball({ ...params, packageRoot });
   return cliPath;
 }
 
-/**
- * One attempt's bound. A stalled fetch or `npm install` held runs 2-25 min until npm gave up;
- * cut off here, the retry's fresh connection usually lands in seconds (#1784).
- */
+/** One attempt's bound: cut off here, a stalled fetch's retry usually lands in seconds (#1784). */
 const INSTALL_ATTEMPT_MS = 3 * 60_000;
 
-/**
- * each attempt starts from an empty tree, so it can retry once when the platform package fails to land
- * (#1679), and concurrent installs of one package share it rather than racing in that tree
- */
+/** each attempt starts from an empty tree, and concurrent installs of one package share it rather than race in it */
 const installTarball = yes.query({
   name: "installFromNpmTarball",
-  retry: [5000],
+  retry: [1000, 5000],
   run: installTarballOnce,
 });
 
-async function installTarballOnce(
-  params: InstallFromNpmTarballParams & { packageRoot: string; cliPath: string }
-) {
+async function installTarballOnce(params: InstallFromNpmTarballParams & { packageRoot: string }) {
   rmSync(params.packageRoot, { recursive: true, force: true });
-  const extractedDir = join(params.packageRoot, "package");
-  // here, not yes's `timeout`: that rejects the attempt while npm still writes the tree the retry clears
+  // here, not yes's `timeout`: that rejects the attempt while it still writes the tree the retry clears
   const deadline = new AbortController();
   const reason = new Error(
     `${params.packageName} did not install within ${INSTALL_ATTEMPT_MS / 1000}s`
@@ -203,7 +183,8 @@ async function installTarballOnce(
 
   log.debug(`» installing ${params.packageName}@${resolvedVersion}...`);
 
-  mkdirSync(params.packageRoot, { recursive: true });
+  const extracting = join(params.packageRoot, "extracting");
+  mkdirSync(extracting, { recursive: true });
   const tarballPath = join(params.packageRoot, "package.tgz");
 
   // Download tarball from npm
@@ -221,7 +202,8 @@ async function installTarballOnce(
   log.debug(`» downloading from ${tarballUrl}...`);
   const response = await fetch(tarballUrl, { signal });
   if (!response.ok) {
-    throw new Error(`Failed to download tarball: ${response.status} ${response.statusText}`);
+    const spec = `${params.packageName}@${resolvedVersion}`;
+    throw new Error(`Failed to download ${spec}: ${response.status} ${response.statusText}`);
   }
 
   // Write tarball to file
@@ -232,64 +214,32 @@ async function installTarballOnce(
 
   // Extract tarball
   log.debug(`» extracting tarball...`);
-  const extractResult = spawnSync("tar", ["-xzf", tarballPath, "-C", params.packageRoot], {
-    stdio: "pipe",
-    encoding: "utf-8",
+  // not `spawnSync`: an `ask_model` install would hold the MCP server for the seconds a harness takes
+  const extractResult = await spawn({
+    cmd: "tar",
+    args: ["-xzf", tarballPath, "-C", extracting],
+    env: process.env,
+    signal,
+    activityTimeout: 0,
   });
-  if (extractResult.status !== 0) {
+  if (extractResult.exitCode !== 0) {
     throw new Error(
       `Failed to extract tarball: ${extractResult.stderr || extractResult.stdout || "Unknown error"}`
     );
   }
 
-  // Install dependencies if requested
-  if (params.installDependencies) {
-    log.debug(`» installing dependencies for ${params.packageName}...`);
-    // claude-code and both opencode generations ship a shell placeholder at the executable path,
-    // codex ships nothing there, and each postinstall puts the platform binary in its place
-    const shipped = statSync(params.cliPath, { throwIfNoEntry: false })?.size;
-    const npm = resolveNpm();
-    // explicit, so a host `.npmrc` that omits optionals or skips scripts cannot skip the binary
-    const optional = params.binaryFromPostinstall ? "--omit=optional" : "--include=optional";
-    const installArgs = ["install", "--omit=dev", optional, "--ignore-scripts=false"];
-    const installResult = await spawn({
-      cmd: npm.command,
-      args: [...npm.args, ...installArgs],
-      cwd: extractedDir,
-      // @anthropic-ai/claude-code (2.1.113+) guards its `prepare` script with an
-      // `AUTHORIZED` env check that hard-fails any non-release install. we need
-      // its `postinstall` (which copies the native binary from the platform
-      // optionalDependency over the bin/claude.exe stub) to run, so we set the
-      // flag to no-op the guard. harmless for packages without such a guard.
-      // TMPDIR: opencode's postinstall downloads there, and a killed one never deletes what it left.
-      env: { ...npm.env, ...process.env, AUTHORIZED: "1", TMPDIR: params.packageRoot },
-      signal,
-      killGroup: true,
-      activityTimeout: 0,
-    });
-    const npmOutput = `${installResult.stderr}${installResult.stdout}`.trim() || "Unknown error";
-    if (installResult.exitCode !== 0) {
-      throw new Error(`Failed to install dependencies: ${npmOutput}`);
-    }
-    // npm exits 0 when an optional platform package fails to land, leaving the placeholder (#1679)
-    if (statSync(params.cliPath, { throwIfNoEntry: false })?.size === shipped) {
-      throw new Error(
-        `npm installed ${params.packageName} without its platform binary: ${npmOutput}`
-      );
-    }
-    log.debug(`» dependencies installed`);
-  }
-
-  // checked AFTER the dependency install, not before: codex's vendor dir isn't
-  // in the base tarball at all, so its path only exists once `npm install` has run.
-  if (!existsSync(params.cliPath)) {
-    throw new Error(`Executable not found in extracted package at ${params.cliPath}`);
+  const executable = join(extracting, "package", params.executablePath);
+  if (!existsSync(executable)) {
+    throw new Error(`Executable not found in extracted package at ${executable}`);
   }
 
   // Make the file executable
-  chmodSync(params.cliPath, 0o755);
+  chmodSync(executable, 0o755);
 
-  log.debug(`» ${params.packageName} installed at ${params.cliPath}`);
+  // moved in whole: a concurrent call uses whatever it finds at the final path
+  renameSync(join(extracting, "package"), join(params.packageRoot, "package"));
+
+  log.debug(`» ${params.packageName} installed in ${params.packageRoot}`);
 }
 
 /**

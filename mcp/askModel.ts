@@ -1,6 +1,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type } from "arktype";
+import { installClaudeCli, installOpencodePackage } from "../agents/cliInstalls.ts";
 import {
   CLAUDE_ASK_ALLOW,
   CLAUDE_ASK_TOOLS,
@@ -38,14 +39,13 @@ import { type CallableModel, callableModels } from "../utils/callableModels.ts";
 import { log } from "../utils/cli.ts";
 import { installPrivateSubscription, privateSecretDir } from "../utils/codexHome.ts";
 import { isIdleSubscription, loadStoredCredential } from "../utils/credentialPool.ts";
-import { installFromNpmTarball, NPM_BOUNDED_CONFIG } from "../utils/install.ts";
+import { NPM_BOUNDED_CONFIG } from "../utils/install.ts";
 import { LOCAL_TOKEN_ENV, type McpEndpoint } from "../utils/localAuth.ts";
 import type { RunContextData } from "../utils/runContextData.ts";
 import { filterEnvForUntrustedCode, isSensitiveEnvName, proxyEnv } from "../utils/secrets.ts";
 import { SpawnTimeoutError, spawn } from "../utils/subprocess.ts";
 import { type CredentialAccess, subscriptionNameSchema } from "../utils/subscriptionCredentials.ts";
 import { probeSubscription } from "../utils/subscriptionProbe.ts";
-import { getDevDependencyVersion } from "../utils/version.ts";
 import {
   GOOGLE_APPLICATION_CREDENTIALS_ENV,
   GOOGLE_CLOUD_PROJECT_ENV,
@@ -340,12 +340,7 @@ function isolatedEnv(ctx: ToolContext) {
 }
 
 async function askOpenCode(ctx: ToolContext, ask: Ask): Promise<Answer> {
-  const cliPath = await installFromNpmTarball({
-    packageName: "opencode-ai",
-    version: getDevDependencyVersion("opencode-ai"),
-    executablePath: "bin/opencode.exe",
-    installDependencies: true,
-  });
+  const cliPath = await installOpencodePackage("opencode-ai");
   const env = isolatedEnv(ctx);
   const route = ask.model.route;
   if (route) {
@@ -465,12 +460,7 @@ function parseOpenCodeEvents(output: { stdout: string; stderr: string }): Answer
 }
 
 async function askClaude(ctx: ToolContext, ask: Ask): Promise<Answer> {
-  const cliPath = await installFromNpmTarball({
-    packageName: "@anthropic-ai/claude-code",
-    version: getDevDependencyVersion("@anthropic-ai/claude-code"),
-    executablePath: "bin/claude.exe",
-    installDependencies: true,
-  });
+  const cliPath = await installClaudeCli();
   const env = isolatedEnv(ctx);
   env.CLAUDE_CODE_OAUTH_TOKEN = ask.value;
   env[LOCAL_TOKEN_ENV] = askServer(ctx).token;

@@ -22,10 +22,9 @@ import {
   PROVIDER_GATEWAY_HEADERS_ENV,
 } from "../models.ts";
 import { log } from "../utils/cli.ts";
-import { installFromNpmTarball } from "../utils/install.ts";
 import { readCustomHeaders } from "../utils/normalizeEnv.ts";
 import { getAuthorizedModels, getByokModels } from "../utils/openCodeModels.ts";
-import { getDevDependencyVersion } from "../utils/version.ts";
+import { installOpencodePackage } from "./cliInstalls.ts";
 import { opencodeGeneration } from "./opencodeGeneration.ts";
 import { REVIEWER_AGENT_NAME, REVIEWER_DESCRIPTION, REVIEWER_SYSTEM_PROMPT } from "./reviewer.ts";
 import {
@@ -391,22 +390,9 @@ export function buildReviewerAgentConfig(
 
 // ── install ────────────────────────────────────────────────────────────────────
 
-/**
- * Install the run's OpenCode generation from its npm tarball and return the path
- * to the executable: `opencode-ai` for V1, `@opencode/cli` for V2. Both ship the
- * platform binary as `bin/opencode.exe` for every OS via their postinstall.
- */
+/** Install the run's OpenCode generation and return the path to its binary. */
 export async function installOpencodeCli(): Promise<string> {
-  const v2 = opencodeGeneration() === 2;
-  const packageName = v2 ? "@opencode/cli" : "opencode-ai";
-  return await installFromNpmTarball({
-    packageName,
-    version: getDevDependencyVersion(packageName),
-    executablePath: "bin/opencode.exe",
-    installDependencies: true,
-    // V2's musl packages declare no `libc`, so npm would fetch all four x64 Linux builds, 458 MB
-    binaryFromPostinstall: v2,
-  });
+  return await installOpencodePackage(opencodeGeneration() === 2 ? "@opencode/cli" : "opencode-ai");
 }
 
 // ── model auto-select fallback ──────────────────────────────────────────────────

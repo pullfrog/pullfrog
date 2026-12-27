@@ -326,8 +326,8 @@ const COREPACK_NPX =
   "npx@11.21.3+sha512.e427fe8c4f9772d6e11ffce338ea970be8adcbb79e73f4e4938425dfcb5feb0fb586da76c183c7984e1cd51d44b370d8db6ec0735e3e48bae5609c2406271b4e";
 
 /**
- * The runner's own npx, else corepack's. Every CLI a run installs needs an npm, which the CLI takes
- * from the npx that launched it, so a runner with only corepack gets npm's from there too.
+ * The runner's own npx, else corepack's. The CLI takes its npm, for the repo's package manager and MCP
+ * servers, from the npx that launched it, so a runner with only corepack gets npm's from there too.
  */
 function resolveNpx(env: NodeJS.ProcessEnv): Launcher | null {
   // `verify` here and not in `requireExecutable`: this is the one resolution

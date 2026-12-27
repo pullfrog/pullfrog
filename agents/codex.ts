@@ -75,7 +75,7 @@ import { resolveRunEffort } from "../utils/runEffort.ts";
 import { prependSandboxedPath } from "../utils/sandbox.ts";
 import { saveSecretState } from "../utils/secretCommands.ts";
 import { filterEnv, proxyEnv } from "../utils/secrets.ts";
-import { addSkill, installBundledSkills } from "../utils/skills.ts";
+import { installBundledSkills } from "../utils/skills.ts";
 import {
   DEFAULT_MAX_RETAINED_BYTES,
   SPAWN_ACTIVITY_TIMEOUT_CODE,
@@ -133,11 +133,12 @@ async function installCodexCli(): Promise<string> {
     throw new Error(`the codex CLI ships no binary for ${process.platform}-${process.arch}`);
   }
   const binary = process.platform === "win32" ? "codex.exe" : "codex";
+  // each platform's build is a version of the one package
+  const version = getDevDependencyVersion("@openai/codex");
   return await installFromNpmTarball({
     packageName: "@openai/codex",
-    version: getDevDependencyVersion("@openai/codex"),
-    executablePath: `node_modules/@openai/codex-${process.platform}-${process.arch}/vendor/${target}/bin/${binary}`,
-    installDependencies: true,
+    version: `${version}-${process.platform}-${process.arch}`,
+    executablePath: `vendor/${target}/bin/${binary}`,
   });
 }
 
@@ -695,13 +696,6 @@ function writeCodexConfig(params: {
 function installCodexSkills(ctx: AgentRunContext, codexHome: string): void {
   const home = join(ctx.tmpdir, "codex-skills");
   const skillsDir = join(home, ".agents", "skills");
-  mkdirSync(skillsDir, { recursive: true });
-  addSkill({
-    ref: `vercel-labs/agent-browser@v${getDevDependencyVersion("agent-browser")}`,
-    skill: "agent-browser",
-    env: { HOME: home, CODEX_HOME: join(home, ".agents") },
-    agent: "codex",
-  });
   installBundledSkills({ home });
   const repoSkills = join(process.cwd(), ".claude", "skills");
   const entries = existsSync(repoSkills) ? readdirSync(repoSkills, { withFileTypes: true }) : [];

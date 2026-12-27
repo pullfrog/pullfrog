@@ -83,8 +83,7 @@ import {
 } from "../utils/providerErrors.ts";
 import { resolveRunEffort } from "../utils/runEffort.ts";
 import { saveSecretState } from "../utils/secretCommands.ts";
-import { addSkill, installBundledSkills } from "../utils/skills.ts";
-import { getDevDependencyVersion } from "../utils/version.ts";
+import { installBundledSkills } from "../utils/skills.ts";
 import { resolveVertexOpenCodeModel } from "../utils/vertex.ts";
 import { dirtyTrackedPaths, restoreDirtiedSince } from "../utils/worktree.ts";
 import {
@@ -502,13 +501,6 @@ export const opencode = agent({
       driver.gatePlugin(ctx)
     );
 
-    const agentBrowserVersion = getDevDependencyVersion("agent-browser");
-    addSkill({
-      ref: `vercel-labs/agent-browser@v${agentBrowserVersion}`,
-      skill: "agent-browser",
-      env: homeEnv,
-      agent: "opencode",
-    });
     installBundledSkills({ home: homeEnv.HOME });
 
     // external_directory gates ALL native filesystem tools (Read, Write, Edit, Glob, Grep, etc.)

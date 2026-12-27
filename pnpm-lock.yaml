@@ -71,8 +71,8 @@ importers:
         specifier: ^5.0.5
         version: 5.0.6
       agent-browser:
-        specifier: 0.25.4
-        version: 0.25.4
+        specifier: 0.26.0
+        version: 0.26.0
       ajv:
         specifier: ^8.18.0
         version: 8.20.0
@@ -112,9 +112,6 @@ importers:
       picocolors:
         specifier: ^1.1.1
         version: 1.1.1
-      skills:
-        specifier: 1.4.9
-        version: 1.4.9
       table:
         specifier: ^6.9.0
         version: 6.10.4
@@ -856,8 +853,8 @@ packages:
     resolution: {integrity: sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==}
     engines: {node: '>= 0.6'}
 
-  agent-browser@0.25.4:
-    resolution: {integrity: sha512-vl4tzDAk5+pJ2g8eMWWzZOLJ2yevJDN3YQ1gcSdN3GKPI0RwNr+T/2PxqSxsipiREu0oid2yxFJIoQ6NMrq/fQ==}
+  agent-browser@0.26.0:
+    resolution: {integrity: sha512-pdqSfjwbFSp+qnwlb2g23e9wXveIOfMi19xpPA9xZUbzEAUp6W4YBZj6Ybj8z4M7WkcbGDDYc+oDIHDt9R3EDQ==}
     hasBin: true
 
   ajv-formats@3.0.1:
@@ -1575,11 +1572,6 @@ packages:
   sisteransi@2.0.1:
     resolution: {integrity: sha512-Xeg0ma58PRiVJnAZKotI4Re8LKcjRIvle3ynYviPguyb7NVYgMqnhCf0zQxxkKj26vxL0ZPsC9cicDyRDeZbwA==}
     engines: {node: '>=20'}
-
-  skills@1.4.9:
-    resolution: {integrity: sha512-BTh7kfSkGPirsLgvg5vvALjDlgNImm9HRn937yAfESFzmShQEZWWTYJQbN34qjlwxOBO7Me4E9Lh6Ot5AE29zA==}
-    engines: {node: '>=18'}
-    hasBin: true
 
   slice-ansi@4.0.0:
     resolution: {integrity: sha512-qMCMfhY040cVHT43K9BFygqYbUPFZKHOg7K73mtTWJRb8pyP3fzf4Ixd5SzdEJQ6MRUg/WBnOLxghZtKKurENQ==}
@@ -2436,7 +2428,7 @@ snapshots:
       mime-types: 3.0.2
       negotiator: 1.1.0
 
-  agent-browser@0.25.4: {}
+  agent-browser@0.26.0: {}
 
   ajv-formats@3.0.1(ajv@8.20.0):
     dependencies:
@@ -3142,10 +3134,6 @@ snapshots:
   signal-exit@4.1.0: {}
 
   sisteransi@2.0.1: {}
-
-  skills@1.4.9:
-    dependencies:
-      yaml: 2.9.1
 
   slice-ansi@4.0.0:
     dependencies:

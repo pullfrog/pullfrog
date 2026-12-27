@@ -34,7 +34,7 @@ import { notesDir } from "../utils/learnings.ts";
 import { LOCAL_TOKEN_ENV } from "../utils/localAuth.ts";
 import { resolveRunEffort } from "../utils/runEffort.ts";
 import { filterEnv, proxyEnv } from "../utils/secrets.ts";
-import { addSkill, installBundledSkills } from "../utils/skills.ts";
+import { installBundledSkills } from "../utils/skills.ts";
 import {
   DEFAULT_MAX_RETAINED_BYTES,
   SPAWN_ACTIVITY_TIMEOUT_CODE,
@@ -45,6 +45,7 @@ import {
 import { ThinkingTimer } from "../utils/timer.ts";
 import { getJobToken } from "../utils/token.ts";
 import { getDevDependencyVersion } from "../utils/version.ts";
+import { isMusl } from "./cliInstalls.ts";
 import { runPostRunRetryLoop } from "./postRun.ts";
 import {
   type AgentResult,
@@ -59,10 +60,7 @@ import {
 
 /** `<platform>-<arch>` of the platform package, which names glibc and musl Linux apart. */
 function copilotTarget(): string {
-  const report = process.report.getReport();
-  const header: unknown = "header" in report ? report.header : undefined;
-  const glibc = typeof header === "object" && header !== null && "glibcVersionRuntime" in header;
-  const platform = process.platform === "linux" && !glibc ? "linuxmusl" : process.platform;
+  const platform = isMusl() ? "linuxmusl" : process.platform;
   return `${platform}-${process.arch}`;
 }
 
@@ -71,13 +69,10 @@ function copilotTarget(): string {
  * spawning the loader means spawning `node`, which inherits a toolchain's `NODE_OPTIONS` preload.
  */
 async function installCopilotCli(): Promise<string> {
-  const target = copilotTarget();
-  const binary = process.platform === "win32" ? "copilot.exe" : "copilot";
   return await installFromNpmTarball({
-    packageName: "@github/copilot",
+    packageName: `@github/copilot-${copilotTarget()}`,
     version: getDevDependencyVersion("@github/copilot"),
-    executablePath: `node_modules/@github/copilot-${target}/${binary}`,
-    installDependencies: true,
+    executablePath: process.platform === "win32" ? "copilot.exe" : "copilot",
   });
 }
 
@@ -310,19 +305,12 @@ function writeCopilotSettings(copilotHome: string): void {
 }
 
 /**
- * The bundled skills and agent-browser, in `$COPILOT_HOME/skills`. The repo's own skills
+ * The bundled skills, in `$COPILOT_HOME/skills`. The repo's own skills
  * (`.github/skills`, `.agents/skills`, `.claude/skills`) Copilot reads itself.
  */
 function installCopilotSkills(ctx: AgentRunContext, copilotHome: string): void {
   const home = join(ctx.tmpdir, "copilot-skills");
   const skillsDir = join(home, ".agents", "skills");
-  mkdirSync(skillsDir, { recursive: true });
-  addSkill({
-    ref: `vercel-labs/agent-browser@v${getDevDependencyVersion("agent-browser")}`,
-    skill: "agent-browser",
-    env: { HOME: home, CODEX_HOME: join(home, ".agents") },
-    agent: "codex",
-  });
   installBundledSkills({ home });
   const link = join(copilotHome, "skills");
   rmSync(link, { recursive: true, force: true });

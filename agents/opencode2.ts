@@ -83,7 +83,7 @@ export const opencode2: OpencodeDriver = {
         ...params.config,
         // off by default in V2, and the todo tracker reads `todowrite`.
         experimental: { todo: true },
-        // where `installBundledSkills` and `addSkill` put them.
+        // where `installBundledSkills` puts them.
         skills: [join(params.home, ".agents", "skills")],
         // V2 dropped V1's CLAUDE.md fallback. config lists union across files, so this adds, never replaces.
         instructions: existsSync(join(params.repoDir, "AGENTS.md")) ? [] : ["CLAUDE.md"],
