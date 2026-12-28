@@ -472,6 +472,13 @@ export const bundledProviders = {
         // 2026-11-26, leaving K3 as the only direct build; stored picks fold forward to it.
         fallback: "moonshotai/kimi-k3",
       },
+      // Kimi's cheap tier (0.30/1.20 against K3.1 Pro's 2/10).
+      "kimi-flash": {
+        displayName: "Kimi Flash",
+        resolve: "moonshotai/kimi-k3.2-flash",
+        effort: ["low", "medium", "high", "xhigh", "max"],
+        openRouterResolve: "openrouter/moonshotai/kimi-k3.2-flash",
+      },
     },
   }),
   // the same models as `moonshotai` above, billed against a Kimi membership
@@ -2281,7 +2288,8 @@ const PROVIDER_LADDERS: Record<string, Ladder> = {
     standard: "xai/grok",
     deep: "xai/grok",
   },
-  // no moonshotai ladder since 2026-11-26: with K2 retired its direct API serves only K3, one model.
+  // no moonshotai ladder since 2026-11-26, when K2's retirement left its direct API one model. Kimi
+  // Flash (2026-12-28) makes two again, but has not been tried as a rung.
   openrouter: {
     minimal: "openrouter/deepseek-flash",
     light: "openrouter/gpt-luna",
