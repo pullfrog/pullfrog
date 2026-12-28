@@ -35,6 +35,7 @@ import {
   type CredentialAccess,
   type CredentialCandidate,
   credentialReportReplySchema,
+  credentialTurnSchema,
   poolCredentialNames,
   selectedCredentialSchema,
   subscriptionNameSchema,
@@ -197,32 +198,44 @@ export async function selectConfiguredCredential(input: {
     ...candidates.map((candidate) => ({ name: candidate.name, candidate })),
   ].sort((a, b) => Number(b.name === subscription) - Number(a.name === subscription));
   const refused: RefusedCredential[] = [];
-  for (const option of options) {
-    const selected = option.candidate
-      ? await loadStored({ access, candidate: option.candidate, model })
-      : await probed({
-          name: option.name,
-          value: workflowCredentials[option.name],
-          receipt: undefined,
-          model,
-        });
-    if (!selected) continue;
-    const from = option.candidate ? `${option.candidate.source} scope` : "the workflow";
-    const verdict = selected.verdict;
-    if (usable(verdict)) {
-      if (selected.receipt) await reportVerdict({ receipt: selected.receipt, verdict });
-      input.toolState.skippedLimit = subscriptionLimits(refused)[0];
-      activate({ names, ...selected });
-      if (option.candidate) log.info(`» selected ${option.name} from ${from} (${verdict.status})`);
-      return true;
+  // the stored subscriptions of one scope share its runs; anything else is tried on its own
+  const groups = Map.groupBy(options, (option) =>
+    option.candidate && option.name === subscription ? sharingScope(option.candidate) : option
+  );
+  for (const group of groups.values()) {
+    const loading = group.map(async (option) =>
+      option.candidate
+        ? loadStored({ access, candidate: option.candidate, model })
+        : probed({
+            name: option.name,
+            value: workflowCredentials[option.name],
+            receipt: undefined,
+            candidate: undefined,
+            model,
+          })
+    );
+    const result = await pick({ access, loading });
+    for (const entry of result.loaded) {
+      if (usable(entry.verdict)) continue;
+      const source = entry.candidate?.source ?? "workflow";
+      refused.push({ name: entry.name, source, verdict: entry.verdict, unsendable: !entry.value });
+      log.info(`» ${entry.name} from ${describeSource(source)} is ${entry.verdict.status}`);
     }
-    refused.push({
-      name: option.name,
-      source: option.candidate?.source ?? "workflow",
-      verdict,
-      unsendable: !selected.value,
-    });
-    log.info(`» ${option.name} from ${from} is ${verdict.status}; trying the next credential`);
+    const selected = result.picked;
+    if (!selected) continue;
+    const verdict = selected.verdict;
+    if (selected.receipt) await reportVerdict({ receipt: selected.receipt, verdict });
+    input.toolState.skippedLimit = subscriptionLimits(refused)[0];
+    activate({ names, ...selected });
+    if (selected.candidate) {
+      const from = describeSource(selected.candidate.source);
+      const left = percentLeft(verdict);
+      const quota = left === undefined ? verdict.status : `${left}% left`;
+      log.info(
+        `» selected ${selected.name} from ${from} (${quota}, ${result.loaded.length} connected)`
+      );
+    }
+    return true;
   }
   throw new CredentialPoolRefusedError({
     model,
@@ -230,6 +243,84 @@ export async function selectConfiguredCredential(input: {
     owner: input.ctx.repo.owner,
     name: input.ctx.repo.name,
   });
+}
+
+const describeSource = (source: RefusedCredential["source"]) =>
+  source === "workflow" ? "the workflow" : `${source} scope`;
+
+/** a personal subscription shared with the account is one of the account's. */
+const sharingScope = (candidate: CredentialCandidate) =>
+  candidate.source === "repo" ? "repo" : "account";
+
+const percentLeft = (verdict: ProbeVerdict) =>
+  verdict.status === "usable" ? verdict.percentLeft : undefined;
+
+type Loaded = { verdict: ProbeVerdict; name: string } & (
+  | { receipt: string; candidate: CredentialCandidate }
+  | { receipt: undefined; candidate: undefined }
+);
+
+/** a group's credentials and the one the run pays with. one that fails to load matters only when none works. */
+async function pick<T extends Loaded>(input: {
+  access: CredentialAccess;
+  loading: Promise<T | null>[];
+}) {
+  const settled = await Promise.allSettled(input.loading);
+  const loaded = settled.flatMap((result) =>
+    result.status === "fulfilled" && result.value ? [result.value] : []
+  );
+  const picked = await pickUsable({ access: input.access, loaded });
+  const failed = settled.find((result) => result.status === "rejected");
+  if (!picked && failed) throw failed.reason;
+  return { loaded, picked };
+}
+
+/**
+ * the usable credential with the most quota left, or the next in turn when the account asked for
+ * turns or the provider reports no quota, as Grok doesn't. the others are reported as read, not as
+ * in use.
+ */
+async function pickUsable<T extends Loaded>(input: { access: CredentialAccess; loaded: T[] }) {
+  const working = input.loaded.flatMap((entry) =>
+    usable(entry.verdict) ? [{ ...entry, verdict: entry.verdict }] : []
+  );
+  const first = working[0];
+  if (!first || working.length === 1) return first;
+  const left = (entry: (typeof working)[number]) => percentLeft(entry.verdict) ?? -1;
+  const turns =
+    input.access.roundRobin?.includes(first.name) || working.every((entry) => left(entry) < 0);
+  const next = turns
+    ? await takeTurn({ ...input, ids: working.flatMap((entry) => entry.candidate?.id ?? []) })
+    : undefined;
+  const picked = turns
+    ? (working.find((entry) => entry.candidate?.id === next) ?? first)
+    : working.reduce((best, entry) => (left(entry) > left(best) ? entry : best));
+  await Promise.all(
+    working.map(
+      (entry) =>
+        entry !== picked &&
+        entry.receipt &&
+        reportVerdict({ receipt: entry.receipt, verdict: entry.verdict, picked: false })
+    )
+  );
+  return picked;
+}
+
+/** the server hands out turns, so runs that start together still get different subscriptions. */
+async function takeTurn(input: { access: CredentialAccess; ids: string[] }) {
+  const response = await apiFetch({
+    path: "/api/runtime/credentials/turn",
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${input.access.token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ ids: input.ids }),
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
+  const turn = credentialTurnSchema.safeParse(await response?.json().catch(() => null)).data;
+  if (!turn) log.warning("» could not take a turn; using the most recently connected subscription");
+  return turn?.id;
 }
 
 const UNSENDABLE = {
@@ -249,7 +340,7 @@ async function loadStored(input: {
 }) {
   const load = async () => {
     const selected = await select(input);
-    return selected && probed({ ...selected, model: input.model });
+    return selected && probed({ ...selected, candidate: input.candidate, model: input.model });
   };
   const first = await load();
   if (!first || usable(first.verdict) || !(await reportVerdict(first))) return first;
@@ -260,26 +351,35 @@ async function loadStored(input: {
 }
 
 /** a value no header can carry would throw out of the probe and lose every verdict before it (#1621) */
-async function probed<R>(input: { name: string; value: string; receipt: R; model: string }) {
+async function probed<T extends { name: string; value: string; model: string }>(input: T) {
   const value = sanitizeSecret(input.name, input.value);
   return { ...input, value, verdict: value ? await probe({ ...input, value }) : UNSENDABLE };
 }
 
 /**
- * a stored credential for a side call (`ask_model`), loaded without activating it: the first
- * candidate of that name, in the order startup selection tries them. never call it for a name the
- * run already holds — selecting a subscription again can rotate the chain it is using.
+ * a stored credential for a side call (`ask_model`), loaded without activating it and chosen as
+ * startup selection chooses. never call it for a name the run already holds — selecting a
+ * subscription again can rotate the chain it is using.
  */
 export async function loadStoredCredential(input: {
   access: CredentialAccess;
   name: string;
   model: string;
 }) {
-  const candidate = input.access.candidates.find((item) => item.name === input.name);
+  const candidates = input.access.candidates.filter((item) => item.name === input.name);
+  const candidate = candidates[0];
   if (!candidate) return null;
+  if (subscriptionNameSchema.safeParse(input.name).success) {
+    const refused = [];
+    for (const group of Map.groupBy(candidates, sharingScope).values()) {
+      const loading = group.map((item) => loadStored({ ...input, candidate: item }));
+      const result = await pick({ access: input.access, loading });
+      if (result.picked) return result.picked;
+      refused.push(...result.loaded);
+    }
+    return refused[0] ?? null;
+  }
   // an API key has no quota endpoint, so probing one here would only bill a request
-  if (subscriptionNameSchema.safeParse(input.name).success)
-    return loadStored({ ...input, candidate });
   const selected = await select({ access: input.access, candidate });
   return selected && { value: sanitizeSecret(input.name, selected.value), verdict: undefined };
 }
@@ -315,12 +415,17 @@ function usable(
  * best-effort and bounded: a slow or failed report never fails the run. true when the server has
  * replaced the refused token; it asks the provider for a new one first, so a refusal waits longer.
  */
-async function reportVerdict(input: { receipt: string; verdict: ProbeVerdict }) {
+async function reportVerdict(input: {
+  receipt: string;
+  verdict: ProbeVerdict;
+  /** false for a usable credential the run read but does not use. */
+  picked?: boolean;
+}) {
   const response = await apiFetch({
     path: "/api/runtime/credentials/status",
     method: "POST",
     headers: { authorization: `Bearer ${input.receipt}`, "content-type": "application/json" },
-    body: JSON.stringify(input.verdict),
+    body: JSON.stringify({ ...input.verdict, picked: input.picked }),
     signal: AbortSignal.timeout(input.verdict.status === "rejected" ? 25_000 : 5_000),
   }).catch(() => log.debug("» could not record a credential verdict"));
   const body: unknown = await response?.json().catch(() => null);

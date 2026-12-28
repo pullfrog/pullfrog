@@ -19,6 +19,34 @@ function fallbackProbeModel(): string {
   return resolve.slice(resolve.indexOf("/") + 1);
 }
 
+/** what is left of a subscription's fullest usage window, in whole percent, and when that window reopens. */
+export type SubscriptionQuota = { percentLeft: number; resetAt: Date | undefined };
+
+/** the window that runs out first decides how much a subscription has left. */
+export function fullestWindow(windows: { usedPercent: number; resetAt: number | undefined }[]) {
+  const fullest = windows.toSorted((a, b) => b.usedPercent - a.usedPercent)[0];
+  if (!fullest) return undefined;
+  return {
+    percentLeft: Math.min(100, Math.max(0, Math.round(100 - fullest.usedPercent))),
+    resetAt: fullest.resetAt ? new Date(fullest.resetAt * 1000) : undefined,
+  } satisfies SubscriptionQuota;
+}
+
+/**
+ * every subscription response carries `anthropic-ratelimit-unified-<window>-utilization`, a 0 to 1
+ * fraction, for each window the plan has (`5h`, `7d`, a per-model one). which ones varies by plan.
+ * `overage` is spending past the plan, not a window, so only names that open with a duration count.
+ */
+function claudeQuota(headers: Headers) {
+  const windows = [...headers].flatMap(([name, value]) => {
+    const window = /^anthropic-ratelimit-unified-(\d+[a-z].*)-utilization$/.exec(name)?.[1];
+    if (!window || !Number.isFinite(Number.parseFloat(value))) return [];
+    const reset = Number(headers.get(`anthropic-ratelimit-unified-${window}-reset`));
+    return [{ usedPercent: Number.parseFloat(value) * 100, resetAt: reset || undefined }];
+  });
+  return fullestWindow(windows);
+}
+
 /**
  * `status` is the HTTP status Anthropic answered with, or `undefined` when we
  * never got an answer at all (network failure / timeout). Callers that need to
@@ -27,7 +55,7 @@ function fallbackProbeModel(): string {
  * fail-open makes both `usable: true`.
  */
 export type SubscriptionPreflight =
-  | { usable: true; status: number | undefined }
+  | { usable: true; status: number | undefined; quota?: SubscriptionQuota | undefined }
   | { usable: false; status: number; reason: string; resetAt: Date | undefined };
 
 /**
@@ -81,7 +109,7 @@ export async function preflightClaudeSubscription(params: {
     return { usable: true, status: undefined };
   }
   if (res.status !== 401 && res.status !== 403 && res.status !== 429)
-    return { usable: true, status: res.status };
+    return { usable: true, status: res.status, quota: claudeQuota(res.headers) };
   const body = await res.text().catch(() => "");
   // epoch seconds, sent on every subscription response — the moment a capped
   // window opens again, which a 429's own message only gives in prose.

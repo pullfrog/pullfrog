@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { preflightClaudeSubscription } from "./claudeSubscription.ts";
+import {
+  fullestWindow,
+  preflightClaudeSubscription,
+  type SubscriptionQuota,
+} from "./claudeSubscription.ts";
 import { parseCodexAuthBody } from "./codexOAuth.ts";
 import { verifyCredential } from "./credentialCheck.ts";
 import type { SubscriptionName } from "./subscriptionCredentials.ts";
@@ -39,10 +43,11 @@ const codexUsageSchema = z.object({
 /**
  * the provider's answer about one credential. only `rejected` and `exhausted`
  * advance the chain; `unknown` never changes who pays. `plan` is the ChatGPT plan
- * `wham/usage` reported, which an upgrade changes long before the token's claim.
+ * `wham/usage` reported, which an upgrade changes long before the token's claim. `percentLeft` is
+ * absent when the provider reports no quota, as Grok never does.
  */
 export type ProbeVerdict =
-  | { status: "usable"; plan?: string | undefined }
+  | ({ status: "usable"; plan?: string | undefined } & Partial<SubscriptionQuota>)
   | { status: "unknown" }
   | { status: "rejected"; detail: string }
   | { status: "exhausted"; detail: string; resetAt: Date | undefined; plan?: string | undefined };
@@ -119,7 +124,9 @@ export async function probeSubscription(input: {
     const result = await preflightClaudeSubscription({ token: input.value, model: input.model });
     // preflight fails open on a 5xx or 400; only a 2xx says the token works
     if (result.usable)
-      return result.status !== undefined && result.status < 300 ? { status: "usable" } : unknown;
+      return result.status !== undefined && result.status < 300
+        ? { status: "usable", ...result.quota }
+        : unknown;
     return result.status === 429
       ? { status: "exhausted", detail: result.reason, resetAt: result.resetAt }
       : { status: "rejected", detail: result.reason };
@@ -153,7 +160,11 @@ export async function probeSubscription(input: {
   if (!parsed.success || !parsed.data.rate_limit) return unknown;
   const limit = parsed.data.rate_limit;
   const plan = parsed.data.plan_type;
-  if (limit.allowed && !limit.limit_reached) return { status: "usable", plan };
+  const windows = [limit.primary_window, limit.secondary_window].flatMap((window) =>
+    window ? [{ usedPercent: window.used_percent ?? 0, resetAt: window.reset_at }] : []
+  );
+  const usable = { status: "usable", plan, ...fullestWindow(windows) } as const;
+  if (limit.allowed && !limit.limit_reached) return usable;
   // workspace credits keep serving past the plan window until spent or capped
   const credits = parsed.data.credits;
   if (
@@ -161,13 +172,10 @@ export async function probeSubscription(input: {
     !credits.overage_limit_reached &&
     !parsed.data.spend_control?.reached
   )
-    return { status: "usable", plan };
+    return usable;
   // the full window decides when the plan works again
-  const windows = [limit.primary_window, limit.secondary_window];
-  const full = windows.filter((window) => (window?.used_percent ?? 0) >= 100);
-  const resets = (full.length ? full : windows).flatMap((window) =>
-    window?.reset_at ? [window.reset_at] : []
-  );
+  const full = windows.filter((window) => window.usedPercent >= 100);
+  const resets = (full.length ? full : windows).flatMap((window) => window.resetAt ?? []);
   return {
     status: "exhausted",
     detail: "the ChatGPT plan's usage limit is reached",

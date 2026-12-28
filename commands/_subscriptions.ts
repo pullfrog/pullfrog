@@ -40,7 +40,7 @@ export async function chooseSubscription(input: {
   const chosen = await p.select({
     message: "Add or replace a subscription?",
     options: [
-      { value: "add", label: "Add another", hint: "keep existing subscriptions as fallbacks" },
+      { value: "add", label: "Add another", hint: "share runs with the ones already connected" },
       ...current.map((row) => ({ value: row.id, label: replaceLabel(row) })),
       { value: "cancel", label: "Cancel" },
     ],

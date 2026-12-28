@@ -33,11 +33,15 @@ export const subscriptionSchema = z.object({
   /** the provider's last verdict on the current value; null = usable or never checked. */
   status: z.enum(["rejected", "exhausted"]).nullish(),
   resetAt: z.string().nullish(),
+  /** of the fullest usage window when a run last read it; that window reopens at `resetAt`. */
+  percentLeft: z.number().nullish(),
 });
 export type Subscription = z.infer<typeof subscriptionSchema>;
 
 export const subscriptionListSchema = z.object({
   subscriptions: z.array(subscriptionSchema),
+  /** the subscriptions whose runs take turns; the rest use the most quota left. */
+  roundRobin: z.array(subscriptionNameSchema).default([]),
   writable: z.boolean(),
 });
 
@@ -60,6 +64,8 @@ export type CredentialCandidate = z.infer<typeof credentialCandidateSchema>;
 export const credentialAccessSchema = z.object({
   token: z.string(),
   candidates: z.array(credentialCandidateSchema),
+  /** as in `subscriptionListSchema`. a server older than the field sends none. */
+  roundRobin: z.array(z.string()).optional(),
 });
 export type CredentialAccess = z.infer<typeof credentialAccessSchema>;
 
@@ -68,6 +74,9 @@ export const selectedCredentialSchema = z.object({
   value: z.string(),
   receipt: z.string(),
 });
+
+/** which of several usable subscriptions goes next, and has now had its turn. */
+export const credentialTurnSchema = z.object({ id: z.string() });
 
 /** the answer to a run's report on a credential. a server older than the field sends none. */
 export const credentialReportReplySchema = z.object({ refreshed: z.boolean() });
@@ -110,9 +119,21 @@ export function subscriptionStatusText(subscription: Subscription): string | nul
   if (subscription.status !== "exhausted") return null;
   if (!subscription.resetAt) return "Limit reached";
   const resetAt = new Date(subscription.resetAt);
+  const wait = resetAt.getTime() - Date.now();
   // a window that has reopened is usable again until a run says otherwise
-  if (resetAt.getTime() <= Date.now()) return null;
-  return `Limit reached · resets ${resetAt.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+  if (wait <= 0) return null;
+  const when =
+    wait < 24 * 60 * 60_000
+      ? resetAt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+      : resetAt.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return `Limit reached, resets ${when}`;
+}
+
+/** what a usable subscription had left when a run last read it, or null once that window has reopened. */
+export function subscriptionPercentLeft(subscription: Subscription): number | null {
+  if (subscription.status) return null;
+  if (subscription.resetAt && Date.parse(subscription.resetAt) <= Date.now()) return null;
+  return subscription.percentLeft ?? null;
 }
 
 /**
