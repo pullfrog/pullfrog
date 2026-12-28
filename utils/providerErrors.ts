@@ -301,11 +301,17 @@ export function isProviderUsageLimit(text: string): boolean {
   return findProviderErrorMatch(text)?.label === PROVIDER_USAGE_LIMIT_LABEL;
 }
 
+/** `resets in 53m`, `2d 6h`, `4 days`, `5 hours 23 minutes`, `5hr 23min` */
+const COUNTDOWN =
+  /\b(?:will reset|resets) in (?:(\d+) ?d(?:ays?)?\b)? ?(?:(\d+) ?h(?:(?:ou)?rs?)?\b)? ?(?:(\d+) ?m(?:in(?:ute)?s?)?\b)?/i;
+const COUNTDOWN_UNITS_MS = [24 * 60 * 60 * 1000, 60 * 60 * 1000, 60 * 1000];
+
 /**
- * when a usage limit's own message says it resets, read only from a full date in UTC: Fireworks'
+ * when a usage limit's own message says it resets, read from a full date in UTC: Fireworks'
  * `It resets on December 26, 2026 at 7:12 PM UTC`, Vercel's `It resets in 2h 36m (2026-12-26T20:59:53Z)`,
  * Anthropic's `You will regain access on 2027-01-01 at 00:00 UTC`.
- * an offset such as `UTC+8` is another zone, so it is not read.
+ * an offset such as `UTC+8` is another zone, so it is not read. with no date, a countdown is read
+ * from now, plus one of its last unit: OpenCode Go rounds `2d 6h` down from as much as 6h 59m (#1989).
  */
 export function statedReset(text: string): Date | undefined {
   const date =
@@ -313,7 +319,12 @@ export function statedReset(text: string): Date | undefined {
       text
     )?.[1];
   const ms = Date.parse(date?.replace(" at ", " ") ?? "");
-  return Number.isNaN(ms) ? undefined : new Date(ms);
+  if (!Number.isNaN(ms)) return new Date(ms);
+  const counts = COUNTDOWN.exec(text)?.slice(1) ?? [];
+  const lastUnit = COUNTDOWN_UNITS_MS[counts.findLastIndex(Boolean)];
+  if (!lastUnit) return undefined;
+  const left = COUNTDOWN_UNITS_MS.reduce((sum, unit, i) => sum + unit * Number(counts[i] ?? 0), 0);
+  return new Date(Date.now() + left + lastUnit);
 }
 
 /**
