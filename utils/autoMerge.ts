@@ -135,6 +135,28 @@ async function comment(ctx: ToolContext, body: string): Promise<void> {
 }
 
 /**
+ * a comment on why an approved PR stays open, unless the PR already carries it: every push to a PR
+ * GitHub won't auto-merge, a stacked one say, is approved again for the same reason.
+ */
+async function commentOnce(ctx: ToolContext, body: string): Promise<void> {
+  const pullNumber = ctx.payload.event.issue_number;
+  if (typeof pullNumber !== "number") return;
+  const comments = await ctx.octokit
+    .paginate(ctx.octokit.rest.issues.listComments, {
+      owner: ctx.repo.owner,
+      repo: ctx.repo.name,
+      issue_number: pullNumber,
+      per_page: 100,
+    })
+    .catch(() => []);
+  if (comments.some((posted) => isPullfrog(posted.user?.login) && posted.body?.startsWith(body))) {
+    log.debug("autoMerge comment already on the PR");
+    return;
+  }
+  await comment(ctx, body);
+}
+
+/**
  * a handoff that threw leaves an approved PR open, so the PR says why, not only the run log. a 409
  * is the direct merge losing to a commit that landed mid-merge: the expected "don't merge", and
  * that commit gets its own review.
@@ -149,7 +171,7 @@ export async function reportAutoMergeFailure(ctx: ToolContext, error: unknown): 
   const reason = (error instanceof Error ? error.message : String(error))
     .replace(/^Request failed due to following response errors:\s*- /, "")
     .replace(/ - https:\/\/docs\.github\.com\S*$/, "");
-  await comment(ctx, `> ${WARN_PILL} Approved, but not merged: ${redactSecrets(reason)}`);
+  await commentOnce(ctx, `> ${WARN_PILL} Approved, but not merged: ${redactSecrets(reason)}`);
 }
 
 /**
@@ -197,7 +219,7 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
 
   const refuseUnprotected = async (): Promise<void> => {
     skip("base branch not protected — refusing CI-ungated merge");
-    await comment(
+    await commentOnce(
       ctx,
       `> ${WARN_PILL} Approved, but not merged: the base branch has no branch protection. Add a rule with at least one required status check so Pullfrog can hand off to auto-merge.`
     );
@@ -231,7 +253,7 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
   const workflowsChanged = await changesWorkflows(ctx, pr.data);
   if (workflowsChanged && !(await isTeamPr(ctx, pr.data))) {
     skip("an outsider's PR changes a workflow file");
-    await comment(
+    await commentOnce(
       ctx,
       `> ${WARN_PILL} Approved, but not merged: this PR is from a fork and changes a GitHub Actions workflow, so a maintainer needs to merge it.`
     );
@@ -270,7 +292,7 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
     if (isHeadChanged(error)) return skip("head moved during enable");
     if (isUnprotectedBase(error)) return refuseUnprotected();
     if (isAutoMergeDisallowed(error)) {
-      await comment(
+      await commentOnce(
         ctx,
         `> ${WARN_PILL} Approved, but auto-merge is off for this repo. Enable \`Allow auto-merge\` in Settings > General > Pull Requests.`
       );
