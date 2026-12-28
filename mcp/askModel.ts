@@ -340,9 +340,22 @@ function isolatedEnv(ctx: ToolContext) {
   return env;
 }
 
+/**
+ * an empty repository for opencode to work from. it looks for config from its working directory up to the
+ * repository's root, and an ask takes its config from this file alone.
+ */
+async function emptyRepo(env: Record<string, string | undefined>) {
+  const dir = join(env.HOME ?? "", "workspace");
+  const init = await spawn({ cmd: "git", args: ["init", "--quiet", dir], env });
+  if (init.exitCode !== 0) throw new Error(`git init failed: ${init.stderr.trim()}`);
+  return dir;
+}
+
 async function askOpenCode(ctx: ToolContext, ask: Ask): Promise<Answer> {
   const cliPath = await installOpencodePackage("opencode-ai");
   const env = isolatedEnv(ctx);
+  const cwd = await emptyRepo(env);
+  env.PWD = cwd;
   const route = ask.model.route;
   if (route) {
     for (const name of route.env) env[name] = process.env[name];
@@ -397,8 +410,9 @@ async function askOpenCode(ctx: ToolContext, ask: Ask): Promise<Answer> {
   const result = await spawn({
     cmd: cliPath,
     args,
+    cwd,
     env,
-    input: FRAMING + ask.prompt,
+    input: `${FRAMING}The repository is at ${process.cwd()}, where the pullfrog shell starts. Your own working directory is empty.\n\n${ask.prompt}`,
     timeout: ASK_TIMEOUT_MS,
     activityTimeout: 0,
     killGroup: true,
