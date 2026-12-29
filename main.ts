@@ -151,7 +151,7 @@ export interface MainResult {
 }
 
 export async function main(): Promise<MainResult> {
-  // normalize env var names to uppercase (handles case-insensitive workflow files)
+  // add uppercase copies of env var names (handles case-insensitive workflow files)
   normalizeEnv();
 
   // apply caller-supplied env overrides — JSON object forwarded as the

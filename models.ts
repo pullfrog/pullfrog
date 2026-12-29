@@ -2059,14 +2059,16 @@ export const CLAUDE_CODE_ONLY_CREDENTIALS = ["ANTHROPIC_AUTH_TOKEN", "CLAUDE_COD
 
 /**
  * Credentials that can serve a provider's models without belonging in its
- * `envVars`, because only one harness understands them. An account holding one
- * DOES have a working Anthropic credential, and reading it as "no BYOK" routes
+ * `envVars`: Anthropic's because only one harness understands them, Bedrock's
+ * because an AWS key pair on a runner is often there for the build. An account
+ * storing one DOES have a working credential, and reading it as "no BYOK" routes
  * the run onto a billed proxy, which `resolveAgent` then hands to opencode,
  * bypassing the gateway entirely. Listing a credential that IS in `envVars`
  * (`CLAUDE_CODE_OAUTH_TOKEN`) is harmless — every consumer asks `.some()`.
  */
-const HARNESS_ONLY_CREDENTIALS: Record<string, string[]> = {
+const UNLISTED_CREDENTIALS: Record<string, string[]> = {
   anthropic: CLAUDE_CODE_ONLY_CREDENTIALS,
+  bedrock: ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"],
 };
 
 /**
@@ -2091,7 +2093,7 @@ export function modelHasStoredAuth(params: { model: string; secretNames: string[
   const authVars = [
     ...getModelEnvVars(slug),
     ...getModelManagedCredentials(slug),
-    ...(HARNESS_ONLY_CREDENTIALS[getModelProvider(slug)] ?? []),
+    ...(UNLISTED_CREDENTIALS[getModelProvider(slug)] ?? []),
     ...(KEYLESS_AUTH_ENV[getModelProvider(slug)]?.required ?? []),
     // the default endpoint's vars above still count: a runner holding no such set runs the
     // slug as a raw model id on it

@@ -92,11 +92,11 @@ export function endNpmConfigSearch(home: string): void {
  * which the bootstrap checked runs, else the one beside our node. Self-hosted pools can ship the
  * runner's `externals/node24/bin/npm` and `npx` as copies rather than links, whose
  * `require("../lib/cli.js")` then resolves against `bin/` and fails (#1084, #1490, #1806), and the
- * bootstrap puts that directory first on PATH. `normalizeEnv` has uppercased npx's `npm_execpath`.
+ * bootstrap puts that directory first on PATH.
  */
 function npmCliDir(): string | undefined {
   const dirs = [join(dirname(process.execPath), "../lib/node_modules/npm/bin")];
-  if (process.env.NPM_EXECPATH) dirs.unshift(dirname(process.env.NPM_EXECPATH));
+  if (process.env.npm_execpath) dirs.unshift(dirname(process.env.npm_execpath));
   return dirs.find((dir) => existsSync(join(dir, "npm-cli.js")));
 }
 

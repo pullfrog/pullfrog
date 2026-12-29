@@ -22,11 +22,13 @@ import { GH_TOKEN_HELP, tryGetGhToken, tryParseGitRemote } from "./_shared.ts";
  * so staying under that is what keeps this usable with no config anywhere. */
 const MAX_WAIT_SECONDS = 50;
 
+const DEFAULT_WAIT_SECONDS = SERVER_POLL_WINDOW_MS / 1000;
+
 const PrWait = type({
   pr: type.number.describe("The pull request number to wait on"),
   "repo?": type.string.describe("Target repo as 'owner/repo'. Defaults to the current git remote."),
   "max_wait_seconds?": type.number.describe(
-    `How long to block before returning empty. Default 25, maximum ${MAX_WAIT_SECONDS}.`
+    `How long to block before returning empty. Default ${DEFAULT_WAIT_SECONDS}, maximum ${MAX_WAIT_SECONDS}.`
   ),
 });
 
@@ -94,7 +96,7 @@ export async function runCli(input: { args: string[]; prog: string; showHelp: bo
         return fail(`pr must be a positive integer, got ${params.pr}`);
       }
 
-      const requested = params.max_wait_seconds ?? SERVER_POLL_WINDOW_MS / 1000;
+      const requested = params.max_wait_seconds ?? DEFAULT_WAIT_SECONDS;
       const maxWaitMs = Math.min(Math.max(requested, 1), MAX_WAIT_SECONDS) * 1000;
       const watched = { ...target, pr: params.pr };
 

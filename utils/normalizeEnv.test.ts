@@ -5,7 +5,7 @@ import { normalizeEnv, sanitizeSecret } from "./normalizeEnv.ts";
  * These tests pin the load-bearing invariants of secret sanitisation:
  *   - sensitive values are trimmed before downstream code reads them
  *   - whitespace-only values are NOT silently zeroed (leave env unchanged)
- *   - case normalisation still happens
+ *   - a name in any case gets an uppercase copy, and keeps its own spelling
  *
  * Masking (`core.setSecret`) is delegated to `@actions/core` and trusted to
  * work as documented — we don't spy on stdout to re-test the toolkit.
@@ -50,11 +50,11 @@ describe("normalizeEnv: process.env state contract", () => {
     expect(process.env.NODE_ENV).toBe("production\n");
   });
 
-  it("canonicalises case and trims the value", () => {
+  it("adds an uppercase copy, trims both, and keeps the original name", () => {
     process.env.anthropic_api_key = "sk-ant-lowercase\n";
     normalizeEnv();
     expect(process.env.ANTHROPIC_API_KEY).toBe("sk-ant-lowercase");
-    expect(process.env.anthropic_api_key).toBeUndefined();
+    expect(process.env.anthropic_api_key).toBe("sk-ant-lowercase");
   });
 
   it("preserves whitespace-only values rather than silently zeroing them", () => {
