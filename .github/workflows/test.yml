@@ -39,6 +39,7 @@ jobs:
             loopbackauth,
             mcpmerge,
             nobash,
+            plantedconfig,
             restricted,
             skill-invoke-claude,
             skill-invoke-opencode,
