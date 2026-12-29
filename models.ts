@@ -2302,6 +2302,13 @@ const PROVIDER_LADDERS: Record<string, Ladder> = {
     standard: "opencode/gpt-sol",
     deep: "opencode/claude-opus",
   },
+  // the Go plan's own models: a Go-only key can't run Zen's ladder, though both read one variable
+  "opencode-go": {
+    minimal: "opencode-go/muse-ember",
+    light: "opencode-go/muse-ember",
+    standard: "opencode-go/subq-savant",
+    deep: "opencode-go/subq-savant",
+  },
 };
 
 /**
