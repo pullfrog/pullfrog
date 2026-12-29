@@ -955,7 +955,7 @@ export async function main(): Promise<MainResult> {
 
     startInstallation(toolContext);
 
-    logRunStartup({ payload, resolvedModel, agentName: agent.name, jobLimit: runInfo.jobLimit });
+    logRunStartup({ payload, toolState, resolvedModel, agentId, jobLimit: runInfo.jobLimit });
 
     const instructions = resolveInstructions({
       payload,

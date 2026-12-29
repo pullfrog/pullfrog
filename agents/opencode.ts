@@ -72,9 +72,10 @@ import { readChatInbox, renderChatMessages, reportsToChat } from "../utils/chatS
 import { log } from "../utils/cli.ts";
 import { installCodexAuth, installXaiAuth } from "../utils/codexHome.ts";
 import type { OAuthWriteback } from "../utils/codexRefreshDetect.ts";
+import { resolveFastMode } from "../utils/fastMode.ts";
 import { NPM_BOUNDED_CONFIG } from "../utils/install.ts";
 import { OAUTH_WRITEBACK_STATE } from "../utils/oauthWriteback.ts";
-import { openCodeHomeEnv, resetOpenCodeDb } from "../utils/openCodeModels.ts";
+import { getAuthorizedModels, openCodeHomeEnv, resetOpenCodeDb } from "../utils/openCodeModels.ts";
 import {
   findProviderErrorMatch,
   isEffortRefusal,
@@ -130,8 +131,21 @@ import {
 
 // ── config ─────────────────────────────────────────────────────────────────────
 
+/** opencode lists OpenAI's priority tier as a model of its own, `<model>-fast`, priced to match. */
+function fastModel(model: string): string {
+  const id = `${model}-fast`;
+  if (getAuthorizedModels().has(id)) return id;
+  // openrouter's tier rides on each request instead (`openRouterProvider`)
+  if (model.startsWith("openai/")) log.info(`» fast: opencode lists no fast tier for ${model}`);
+  return model;
+}
+
 /** the run's config, in V1's shape: V2 normalizes it in memory, so one builder serves both. */
-function buildSecurityConfig(ctx: AgentRunContext, model: string | undefined): OpenCodeConfig {
+function buildSecurityConfig(
+  ctx: AgentRunContext,
+  params: { model: string | undefined; fast: boolean }
+): OpenCodeConfig {
+  const model = params.model;
   const config: OpenCodeConfig = {
     permission: {
       // listed but never run: Zen's free tier 403s a tool list missing `bash`,
@@ -174,8 +188,9 @@ function buildSecurityConfig(ctx: AgentRunContext, model: string | undefined): O
     },
     agent: (() => {
       const cfg = buildReviewerAgentConfig(model, ctx.payload.severityCheck);
-      const reviewerModel = (cfg[REVIEWER_AGENT_NAME] as { model?: string })?.model ?? "(inherit)";
-      log.info(`» subagent models: reviewfrog=${reviewerModel}`);
+      const reviewer = cfg[REVIEWER_AGENT_NAME] as { model?: string };
+      if (params.fast && reviewer.model) reviewer.model = fastModel(reviewer.model);
+      log.info(`» subagent models: reviewfrog=${reviewer.model ?? "(inherit)"}`);
       return cfg;
     })(),
     // openrouter routing, not reasoning (every model's effort rides the
@@ -183,7 +198,7 @@ function buildSecurityConfig(ctx: AgentRunContext, model: string | undefined): O
     // away from Enforcer-less providers, the Muse Spark contributor tier
     // opened to training hosts. see opencodeShared.ts.
     provider: {
-      openrouter: openRouterProvider(openRouterDataCollection(ctx)),
+      openrouter: openRouterProvider({ policy: openRouterDataCollection(ctx), fast: params.fast }),
       ...openAICompatibleProvider(model),
       ...azureProvider(model),
       ...minimaxEffortVariants(model),
@@ -192,7 +207,7 @@ function buildSecurityConfig(ctx: AgentRunContext, model: string | undefined): O
   };
 
   if (model) {
-    config.model = model;
+    config.model = params.fast ? fastModel(model) : model;
     const slashIndex = model.indexOf("/");
     if (slashIndex > 0) {
       config.enabled_providers = [model.slice(0, slashIndex).toLowerCase()];
@@ -545,6 +560,8 @@ export const opencode = agent({
     };
 
     const repoDir = process.cwd();
+    const fast = resolveFastMode({ ...ctx, model: rawModel }) === "on";
+    const config = buildSecurityConfig(ctx, { model, fast });
 
     // opencode-ai >=1.14 resolves the session's `directory` from process.env.PWD
     // first (cli/cmd/run.ts:282 → Filesystem.resolve(PWD ?? cwd)). The server
@@ -559,7 +576,7 @@ export const opencode = agent({
       ...homeEnv,
       PWD: repoDir,
       ...driver.env({
-        config: buildSecurityConfig(ctx, model),
+        config,
         sandbox,
         home: homeEnv.HOME,
         configHome: homeEnv.XDG_CONFIG_HOME,
@@ -690,7 +707,7 @@ export const opencode = agent({
                   sandbox,
                   env,
                   repoDir,
-                  model,
+                  model: config.model,
                   rawModel,
                   effort,
                   fetch: fetchWithoutTimeout,

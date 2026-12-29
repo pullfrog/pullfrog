@@ -319,7 +319,7 @@ async function sessionModel(launch: OpencodeLaunch, client: OpenCodeClient) {
   const providerID = launch.model.slice(0, slash);
   const id = launch.model.slice(slash + 1);
   const models = await client.model.list({ location: { directory: launch.repoDir } });
-  const listed = models.data.find((m) => m.providerID === providerID && m.modelID === id);
+  const listed = models.data.find((m) => m.providerID === providerID && m.id === id);
   const variants = listed?.variants.map((variant) => variant.id) ?? [];
   const rung = launch.effort.declarable
     ? declaredRung(launch, { name: launch.model, variants })

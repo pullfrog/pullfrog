@@ -501,6 +501,8 @@ export interface WriteablePayload {
    * may do, so it carries no access/permission consequence.
    */
   debug?: boolean | undefined;
+  /** `--fast`: OpenAI's faster, pricier tier, where it applies. see utils/fastMode.ts. */
+  fast?: boolean | undefined;
   /** the user's actual request (body if @pullfrog tagged) */
   prompt: string;
   /** github username of the human who triggered this workflow run */

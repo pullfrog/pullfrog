@@ -375,7 +375,7 @@ async function askOpenCode(ctx: ToolContext, ask: Ask): Promise<Answer> {
     experimental: { continue_loop_on_deny: true },
     enabled_providers: [getModelProvider(ask.model.resolve)],
     provider: {
-      openrouter: openRouterProvider(openRouterDataCollection(ctx)),
+      openrouter: openRouterProvider({ policy: openRouterDataCollection(ctx), fast: false }),
       ...route?.provider,
     },
     mcp: {

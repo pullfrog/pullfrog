@@ -320,8 +320,11 @@ function dataCollectionPreference(policy: OpenRouterDataCollection | undefined):
  * replaces the run-level one wholesale. that is why the Kimi entry restates
  * the run's `data_collection` beside its `ignore` list.
  */
-export function openRouterProvider(policy: OpenRouterDataCollection | undefined): {
-  options?: { extraBody: { provider: { data_collection: OpenRouterDataCollection } } };
+export function openRouterProvider(params: {
+  policy: OpenRouterDataCollection | undefined;
+  fast: boolean;
+}): {
+  options: { extraBody: Record<string, unknown> };
   models: Record<string, { options: { provider: object } }>;
 } {
   const models: Record<string, { options: { provider: object } }> = {};
@@ -332,12 +335,19 @@ export function openRouterProvider(policy: OpenRouterDataCollection | undefined)
       models[id] = { options: { provider: { data_collection: "allow" } } };
     }
     if (id.includes("kimi")) {
-      const provider = { ...dataCollectionPreference(policy), ignore: KIMI_ENFORCERLESS_PROVIDERS };
+      const provider = {
+        ...dataCollectionPreference(params.policy),
+        ignore: KIMI_ENFORCERLESS_PROVIDERS,
+      };
       models[id] = { options: { provider } };
     }
   }
-  if (!policy) return { models };
-  return { options: { extraBody: { provider: { data_collection: policy } } }, models };
+  const extraBody = {
+    provider: params.policy ? { data_collection: params.policy } : undefined,
+    // `--fast`. a model or host without the tier is served at the standard one and billed for it
+    service_tier: params.fast ? "priority" : undefined,
+  };
+  return { options: { extraBody }, models };
 }
 
 /**

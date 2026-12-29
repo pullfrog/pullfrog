@@ -57,6 +57,7 @@ export const JsonPayload = type({
   }).or("undefined"),
   "effort?": "number | string | undefined",
   "debug?": "boolean | undefined",
+  "fast?": "boolean | undefined",
   prompt: "string",
   "triggerer?": "string | undefined",
 
@@ -409,6 +410,7 @@ export function resolvePayload(
     routing: jsonPayload?.routing,
     effort,
     debug: debug || undefined,
+    fast: (jsonPayload?.fast ?? repoSettings.fast) || undefined,
     prompt,
     triggerer:
       jsonPayload?.triggerer ??

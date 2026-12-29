@@ -4,7 +4,10 @@
  * after resolving the agent + model + payload.
  */
 
+import type { AgentId } from "../external.ts";
+import type { ToolState } from "../toolState.ts";
 import { log } from "./cli.ts";
+import { resolveFastMode } from "./fastMode.ts";
 import { type ResolvedPayload, resolveModelSource } from "./payload.ts";
 import { resolveRunEffort } from "./runEffort.ts";
 import { TIMEOUT_DISABLED } from "./time.ts";
@@ -48,14 +51,14 @@ function resolveModelForLog(ctx: {
 function resolveEffortForLog(ctx: {
   payload: ResolvedPayload;
   resolvedModel: string | undefined;
-  agentName: string;
+  agentId: AgentId;
 }): string {
   const effort = resolveRunEffort(ctx);
   // this block prints before the agent starts, so an auto-select run has no
   // model yet — the harness prints the real rung once it picks one.
   if (!ctx.resolvedModel && !ctx.payload.proxyModel) return "pending — model not chosen yet";
   // likewise the opencode server, whose declared variants stand in for a ladder.
-  if (effort.declarable && ctx.agentName === "opencode") {
+  if (effort.declarable && ctx.agentId === "opencode") {
     return "pending — reading the variants opencode declares";
   }
   if (!effort.alias) return "not applied — model not recognized";
@@ -64,15 +67,26 @@ function resolveEffortForLog(ctx: {
   return effort.configured ? effort.rung : `${effort.rung} (default)`;
 }
 
-function resolveAgentForLog(ctx: { agentName: string; resolvedModel: string | undefined }): string {
+/** `--fast` asks for more than most models have, so say when it did nothing and why. */
+function resolveFastForLog(ctx: Parameters<typeof logRunStartup>[0]): string {
+  const model = ctx.payload.proxyModel ?? ctx.resolvedModel;
+  if (!model && ctx.agentId === "opencode") return "pending — model not chosen yet";
+  const mode = resolveFastMode({ ...ctx, model });
+  if (mode === "unsupported") return "not applied — only OpenAI's GPT models have a fast tier";
+  if (mode === "opencode-v1") return "not applied — OpenCode V1 can't ask OpenAI for it";
+  if (mode === "funded") return "not applied — Pullfrog pays for this run's model";
+  return mode;
+}
+
+function resolveAgentForLog(ctx: { agentId: AgentId; resolvedModel: string | undefined }): string {
   const envAgent = process.env.PULLFROG_AGENT?.trim();
-  if (envAgent && envAgent === ctx.agentName) {
-    return `${ctx.agentName} (override via PULLFROG_AGENT)`;
+  if (envAgent && envAgent === ctx.agentId) {
+    return `${ctx.agentId} (override via PULLFROG_AGENT)`;
   }
-  if (ctx.agentName === "claude" && ctx.resolvedModel) {
-    return `${ctx.agentName} (auto-selected for ${ctx.resolvedModel})`;
+  if (ctx.agentId === "claude" && ctx.resolvedModel) {
+    return `${ctx.agentId} (auto-selected for ${ctx.resolvedModel})`;
   }
-  return ctx.agentName;
+  return ctx.agentId;
 }
 
 /**
@@ -81,23 +95,23 @@ function resolveAgentForLog(ctx: { agentName: string; resolvedModel: string | un
  */
 export function logRunStartup(ctx: {
   payload: ResolvedPayload;
+  toolState: ToolState;
   resolvedModel: string | undefined;
-  agentName: string;
+  agentId: AgentId;
   jobLimit: JobLimit | undefined;
 }): void {
   log.info(
     `» model:   ${resolveModelForLog({ payload: ctx.payload, resolvedModel: ctx.resolvedModel })}`
   );
   log.info(`» effort:  ${resolveEffortForLog(ctx)}`);
+  if (ctx.payload.fast) log.info(`» fast:    ${resolveFastForLog(ctx)}`);
   const routing = ctx.payload.routing;
   if (routing) {
     log.info(
       `» routed:  ${routing.tier} (${routing.source}: stakes ${routing.stakes}, workload ${routing.workload}) — ${routing.rationale}`
     );
   }
-  log.info(
-    `» agent:   ${resolveAgentForLog({ agentName: ctx.agentName, resolvedModel: ctx.resolvedModel })}`
-  );
+  log.info(`» agent:   ${resolveAgentForLog(ctx)}`);
   log.info(`» push:    ${ctx.payload.push}`);
   log.info(`» shell:   ${ctx.payload.shell}`);
   if (ctx.payload.severityCheck) log.info("» severity check: on (rollout severity-check)");

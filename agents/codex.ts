@@ -65,6 +65,7 @@ import { AGENT_ACTIVITY_TIMEOUT_MS, getIdleMs, markActivity } from "../utils/act
 import { log } from "../utils/cli.ts";
 import { installCodexHome } from "../utils/codexHome.ts";
 import type { OAuthWriteback } from "../utils/codexRefreshDetect.ts";
+import { resolveFastMode } from "../utils/fastMode.ts";
 import { installFromNpmTarball } from "../utils/install.ts";
 import { notesDir } from "../utils/learnings.ts";
 import { LOCAL_TOKEN_ENV } from "../utils/localAuth.ts";
@@ -278,6 +279,7 @@ function securityOverrideFlags(params: {
   mcpServerUrl: string;
   model: string | undefined;
   effortRung: string | undefined;
+  fast: boolean;
 }): string[] {
   const shellEnabled = params.ctx.payload.shell === "enabled";
   const subagents = params.ctx.payload.codexSubagents;
@@ -331,6 +333,7 @@ function securityOverrideFlags(params: {
     ...(params.effortRung
       ? ["-c", `model_reasoning_effort=${JSON.stringify(params.effortRung)}`]
       : []),
+    ...(params.fast ? ["-c", `service_tier=${JSON.stringify("fast")}`] : []),
     ...features.flatMap((entry) => ["-c", `features.${entry}`]),
     // `multi_agent*=false` alone leaves subagents on: codex adopts the model's own
     // `multi_agent_version` (v2 for every gpt-6 model) unless `agents.enabled` is false.
@@ -604,6 +607,7 @@ function writeCodexConfig(params: {
   codexHome: string;
   model: string | undefined;
   effortRung: string | undefined;
+  fast: boolean;
   gatewayUrl: string | undefined;
 }): void {
   const shellEnabled = params.ctx.payload.shell === "enabled";
@@ -622,6 +626,7 @@ function writeCodexConfig(params: {
     'web_search = "live"',
     ...(params.model ? [`model = ${JSON.stringify(params.model)}`] : []),
     ...(params.effortRung ? [`model_reasoning_effort = ${JSON.stringify(params.effortRung)}`] : []),
+    ...(params.fast ? ['service_tier = "fast"'] : []),
     ...(params.gatewayUrl ? [`model_provider = ${JSON.stringify(CODEX_GATEWAY_PROVIDER)}`] : []),
     "",
     "[features]",
@@ -721,6 +726,7 @@ type RunParams = {
   /** bare OpenAI model id, used only to price the run — the model itself reaches
    * the CLI through `args`/config, not from here. */
   model?: string | undefined;
+  fast: boolean;
   todoTracker?: TodoTracker | undefined;
   onActivityTimeout?: (() => void) | undefined;
   onToolUse?: ((event: AgentToolUseEvent) => void) | undefined;
@@ -795,6 +801,7 @@ const CODEX_MODEL_PRICING: Record<
 /** modelled USD for a codex run; `undefined` when we hold no price for the model. */
 function codexCostUsd(params: {
   model: string | undefined;
+  fast: boolean;
   input: number;
   cacheRead: number;
   cacheWrite: number;
@@ -813,7 +820,8 @@ function codexCostUsd(params: {
       params.cacheWrite * price.cacheWrite +
       params.output * price.output) /
     1_000_000;
-  return usd > 0 ? usd : undefined;
+  // the priority tier lists at 2x on every GPT-6 model, a little more on gpt-5.5 and gpt-5.6-sol
+  return usd > 0 ? usd * (params.fast ? 2 : 1) : undefined;
 }
 
 async function runCodex(params: RunParams): Promise<CodexRunResult> {
@@ -854,7 +862,7 @@ async function runCodex(params: RunParams): Promise<CodexRunResult> {
       inputTokens: tokens.input,
       outputTokens: tokens.output,
       cacheReadTokens: tokens.cacheRead || undefined,
-      costUsd: codexCostUsd({ model: params.model, ...tokens }),
+      costUsd: codexCostUsd({ model: params.model, fast: params.fast, ...tokens }),
     };
   }
 
@@ -1141,11 +1149,13 @@ export const codex = agent({
     if (effort.rung && !CODEX_EFFORTS.includes(effort.rung)) {
       log.warning(`» effort ${effort.rung} not sent — codex doesn't accept that level`);
     }
+    const fast = resolveFastMode({ ...ctx, model: ctx.resolvedModel }) === "on";
     writeCodexConfig({
       ctx,
       codexHome,
       model: resolveCodexModel(ctx),
       effortRung: effort.rung && CODEX_EFFORTS.includes(effort.rung) ? effort.rung : undefined,
+      fast,
       // keyed off OpenAI, not the resolved model: codex serves nothing else, an
       // auto-selected run has no model, and a ChatGPT-subscription token is
       // valid only at ChatGPT's own backend
@@ -1220,6 +1230,7 @@ export const codex = agent({
       mcpServerUrl: ctx.mcpServerUrl,
       model: resolveCodexModel(ctx),
       effortRung: effort.rung && CODEX_EFFORTS.includes(effort.rung) ? effort.rung : undefined,
+      fast,
     });
 
     const resumeArgs = (threadId: string, prompt: string) => [
@@ -1236,6 +1247,7 @@ export const codex = agent({
       env,
       todoTracker: ctx.todoTracker,
       model: resolveCodexModel(ctx),
+      fast,
       resumeArgs: (threadId: string) => resumeArgs(threadId, CYBER_FLAG_PROMPT),
       onToolError: ctx.onToolError,
     };

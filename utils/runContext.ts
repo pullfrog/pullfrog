@@ -50,6 +50,8 @@ export interface RepoSettings {
   // reasoning-effort position on [0,1], landed on the running model's own
   // published ladder at resolve time. see action/effort.ts.
   effort: number | null;
+  // `--fast` in the org or repo instructions. see utils/fastMode.ts.
+  fast: boolean;
   modes: Mode[];
   setupScript: string | null;
   postCheckoutScript: string | null;
@@ -160,6 +162,7 @@ export interface ModelRegistry {
 const defaultSettings: RepoSettings = {
   model: null,
   effort: null,
+  fast: false,
   modes: [],
   setupScript: null,
   postCheckoutScript: null,
