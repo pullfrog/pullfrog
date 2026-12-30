@@ -184,6 +184,14 @@ async function open(launch: OpencodeLaunch): Promise<OpencodeSession> {
   log.info(`» opencode session: ${session.id}`);
   let current = model;
   const dropped = new Set<Refused>();
+  /** false when the server is gone, so the failed turn keeps its own error */
+  const switchModel = async (next: NonNullable<typeof model>) => {
+    current = next;
+    return client.session.switchModel({ sessionID: session.id, model: next }).then(
+      () => true,
+      () => false
+    );
+  };
 
   const ctx: RunnerContext = {
     ...createRunState(launch, session.id),
@@ -225,17 +233,13 @@ async function open(launch: OpencodeLaunch): Promise<OpencodeSession> {
     },
     dropDeclaredEffort: async () => {
       if (!launch.effort.declarable || !current?.variant) return false;
-      current = { providerID: current.providerID, id: current.id };
-      await client.session.switchModel({ sessionID: session.id, model: current });
-      return true;
+      return switchModel({ providerID: current.providerID, id: current.id });
     },
     dropRefused: async (refused) => {
       if (!model || !current || !openAICompatibleTwins(launch.model)) return false;
       if (dropped.has(refused)) return false;
       dropped.add(refused);
-      current = { ...current, id: openAICompatibleTwinID(model.id, dropped) };
-      await client.session.switchModel({ sessionID: session.id, model: current });
-      return true;
+      return switchModel({ ...current, id: openAICompatibleTwinID(model.id, dropped) });
     },
     close: async () => {
       clearInterval(mirror);

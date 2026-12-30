@@ -360,12 +360,12 @@ export function isReasoningReplayRefusal(text: string): boolean {
 }
 
 /**
- * a text-only model refusing the image it was sent: "received unsupported content type 'image_url'",
- * "messages.content.type is invalid, allowed values: ['text']" (#1899), vLLM's "is not a multimodal
- * model" and "At most 0 image(s)", llama.cpp's "image input is not supported".
+ * an endpoint refusing an image the agent read, which would fail every later request too: a text-only
+ * model ("unsupported content type 'image_url'", "allowed values: ['text']" (#1899), vLLM's "is not a
+ * multimodal model") or a limit on images ("At most 3 image(s) may be provided", #2000).
  */
 export function isImageRefusal(text: string): boolean {
-  return /\bimage_url\b|\bimage input\b|not a multimodal model|only supports? text|allowed values: \['text'\]|at most 0 image/i.test(
+  return /\bimages?(?:_url)?\b|not a multimodal model|only supports? text|allowed values: \['text'\]/i.test(
     text
   );
 }
