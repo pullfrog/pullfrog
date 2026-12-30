@@ -66,14 +66,17 @@ const isRoute = (provider: string): provider is RouteProvider =>
   ROUTE_PROVIDERS.some((route) => route === provider);
 
 /**
- * models Zen LISTS in `/zen/v1/models` but will not actually serve — the endpoint answers 400
- * `[NOT_FOUND] ... not deployed`, on both Zen tiers. Membership is not availability, so these are
- * subtracted wherever a served list is read. Hand-kept, since only a call to the model can tell: add
- * one when `models-live` catches it, and delete it once the model completes a run again.
+ * models Zen LISTS in `/zen/v1/models` but will not actually serve our runs — the endpoint answers 400
+ * `[NOT_FOUND] ... not deployed`, or refuses the US, where GitHub hosts its runners. Membership is not
+ * availability, so these are subtracted wherever a served list is read. Hand-kept, since only a call to
+ * the model can tell: add one when `models-live` or a probe catches it, and delete it once the model
+ * completes a run again.
  */
 export const ZEN_UNDEPLOYED: readonly string[] = [
   // 400 not deployed on 2026-08-28; 410 "Endpoint is unavailable" on 2026-11-20, kimi-k3 200 on the same key.
   "kimi-k2.7-code",
+  // `RegionError` from the US on 2026-12-30; Zen's docs say it is not available there.
+  "crux-alpha-free",
 ];
 
 /** where a dead free Zen model's stored picks land */
