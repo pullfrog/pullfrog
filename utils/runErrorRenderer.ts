@@ -33,8 +33,8 @@
  *
  *   2a. A ChatGPT plan that lacks the model (#1763) — OpenAI refuses the first
  *      call. Checked beside the routable-endpoint refusal: no key is at fault.
- *      Beside it, Anthropic refusing a model to an organization on zero data
- *      retention.
+ *      Beside it, OpenAI refusing Codex to an organization on its monthly API
+ *      credits, and Anthropic refusing a model to one on zero data retention.
  *
  *   2b. Provider usage limit (#1474) — a capped subscription window or a
  *      configured workspace limit; "wait or raise it", never "top up".
@@ -95,6 +95,7 @@ import {
   chatgptPlanRefusal,
   extractProviderId,
   findAnthropicSpendCap,
+  isCodexCreditsRefusal,
   isDataRetentionRefusal,
   isOpenRouterKeyLimitExceeded,
   isProviderBillingExhausted,
@@ -487,6 +488,22 @@ function formatChatgptPlanRefusal(ctx: RenderContext, params: { model: string })
   });
 }
 
+function formatCodexCreditsRefusal(ctx: RenderContext): string {
+  return renderFailure({
+    headline: "OpenAI blocks Codex for organizations on its monthly API credits benefit.",
+    detail:
+      "To keep the credits, add `PULLFROG_AGENT: opencode` to the workflow's `env:`, and the same model runs on OpenCode. To run on Codex, an owner of the OpenAI organization has to cancel the credits.",
+    details: providerResponse(ctx),
+    links: [
+      { label: "Pin an agent", url: "https://pullfrog.com/docs/models#model-resolution" },
+      {
+        label: "OpenAI billing",
+        url: "https://platform.openai.com/settings/organization/billing/overview",
+      },
+    ],
+  });
+}
+
 function formatDataRetentionRefusal(ctx: RenderContext): string {
   const id = ctx.model?.split("/").at(-1);
   const model = id ? `\`${id}\`` : "This model";
@@ -574,6 +591,8 @@ function renderRunErrorBody(ctx: RenderContext): string {
 
   const unservedModel = chatgptPlanRefusal(message);
   if (unservedModel) return formatChatgptPlanRefusal(ctx, { model: unservedModel });
+
+  if (isCodexCreditsRefusal(message)) return formatCodexCreditsRefusal(ctx);
 
   if (isDataRetentionRefusal(message)) return formatDataRetentionRefusal(ctx);
 

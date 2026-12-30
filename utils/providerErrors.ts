@@ -377,6 +377,11 @@ export function chatgptPlanRefusal(text: string): string | undefined {
   )?.[1];
 }
 
+/** OpenAI refusing Codex, and only Codex, to an organization that takes its monthly API credits. */
+export function isCodexCreditsRefusal(text: string): boolean {
+  return text.includes("codex_byok_restricted_by_api_credit_promo");
+}
+
 /** Anthropic refusing a model an organization on zero data retention can't use, such as Opus 5.6. */
 export function isDataRetentionRefusal(text: string): boolean {
   return /must have data retention enabled/i.test(text);
