@@ -107,6 +107,7 @@ export interface ToolContext {
   // instead of local git commit + push_branch. see CommitChangesTool.
   signedCommits: boolean;
   repoIntelligence: boolean;
+  linearIssues: boolean;
   modeInstructions: Record<string, string>;
   toolState: ToolState;
   runId: number | undefined;

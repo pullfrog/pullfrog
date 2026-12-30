@@ -6,6 +6,7 @@ import type { Octokit, RestEndpointMethodTypes } from "@octokit/rest";
 import { type } from "arktype";
 import * as yes from "yes";
 import { primaryRepoState, type RepoToolState, requireRepoState } from "../toolState.ts";
+import { apiFetch } from "../utils/apiFetch.ts";
 import { createChangeImpactArtifact } from "../utils/changeImpact.ts";
 import { log } from "../utils/cli.ts";
 import {
@@ -138,6 +139,15 @@ export const CheckoutPr = type({
   pull_number: type.number.describe("the pull request number to checkout"),
 });
 
+const LinearIssue = type({
+  identifier: "string",
+  title: "string",
+  description: "string",
+  url: "string",
+});
+type LinearIssue = typeof LinearIssue.infer;
+const LinearIssuesResponse = type({ issues: LinearIssue.array() });
+
 export type CheckoutPrResult = {
   success: true;
   number: number;
@@ -166,6 +176,8 @@ export type CheckoutPrResult = {
   commitLogUnavailable: boolean;
   /** non-fatal warning from the post-checkout lifecycle hook, if any */
   hookWarning?: string | undefined;
+  /** the Linear issues the PR names, when there are any */
+  linearIssues?: LinearIssue[] | undefined;
   instructions: string;
 };
 
@@ -846,6 +858,32 @@ async function getFormerBaseTips(ctx: ToolContext, pullNumber: number): Promise<
   }
 }
 
+/**
+ * the Linear issues the PR names, which the server finds since only it holds the workspace's token.
+ * best-effort: none when the lookup fails.
+ */
+async function getLinearIssues(ctx: ToolContext, pullNumber: number): Promise<LinearIssue[]> {
+  if (!ctx.linearIssues) return [];
+  try {
+    const response = await apiFetch({
+      path: `/api/runtime/linear-issues?pull=${pullNumber}`,
+      headers: { authorization: `Bearer ${ctx.apiToken}` },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) throw new Error(`the lookup returned ${response.status}`);
+    const result = LinearIssuesResponse.assert(await response.json());
+    log.info(
+      `» Linear issues this PR names: ${result.issues.map((i) => i.identifier).join(", ") || "none"}`
+    );
+    return result.issues;
+  } catch (error) {
+    log.warning(
+      `» Linear issues unavailable: ${error instanceof Error ? error.message : String(error)}`
+    );
+    return [];
+  }
+}
+
 export function CheckoutPrTool(ctx: ToolContext) {
   const runCheckout = async (
     pull_number: number,
@@ -861,6 +899,8 @@ export function CheckoutPrTool(ctx: ToolContext) {
     if (!headRepo) {
       throw new Error(`PR #${pull_number} source repository was deleted`);
     }
+    // awaited at the end, so the checkout never waits on it
+    const linearIssuesLookup = getLinearIssues(ctx, pull_number);
 
     const pr: PrData = {
       number: pull_number,
@@ -1094,6 +1134,11 @@ export function CheckoutPrTool(ctx: ToolContext) {
           `use \`git log\` directly if you need the full history.`
         : "";
 
+    const linearIssues = await linearIssuesLookup;
+    const linearInstructions = linearIssues.length
+      ? ` linearIssues are the Linear issues this PR names: treat them as its linked issues.`
+      : "";
+
     return {
       success: true,
       number: prResponse.data.number,
@@ -1117,6 +1162,7 @@ export function CheckoutPrTool(ctx: ToolContext) {
       commitLogTruncated,
       commitLogUnavailable,
       hookWarning: checkoutResult.hookWarning,
+      linearIssues: linearIssues.length ? linearIssues : undefined,
       instructions:
         incrementalInstructions +
         wholePrInstructions +
@@ -1135,6 +1181,7 @@ export function CheckoutPrTool(ctx: ToolContext) {
         `when pushing, omit branchName to use the current branch. do not use remoteBranch as a local branch name.` +
         impactInstructions +
         codenavInstructions +
+        linearInstructions +
         hookWarningInstructions +
         commitLogInstructions +
         staleInstallNote(ctx),

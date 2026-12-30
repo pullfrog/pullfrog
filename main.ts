@@ -831,6 +831,7 @@ export async function main(): Promise<MainResult> {
       autoMergeEnabled: runContext.repoSettings.autoMergeEnabled,
       signedCommits: runContext.repoSettings.signedCommits,
       repoIntelligence: runContext.repoSettings.repoIntelligence,
+      linearIssues: runContext.repoSettings.linearIssues,
       modeInstructions: runContext.repoSettings.modeInstructions,
       toolState,
       runId: runInfo.runId,

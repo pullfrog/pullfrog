@@ -70,6 +70,8 @@ export interface RepoSettings {
   codexHarness: boolean;
   signedCommits: boolean;
   repoIntelligence: boolean;
+  // the repo is private and its account connected Linear, so checkout_pr asks which issues a PR names
+  linearIssues: boolean;
   // the App's bot user, `<slug>[bot]` and its numeric id: the git author for
   // commits and the login the review prompt uses to recognize its own threads.
   // a customer-registered App has its own; see wiki/self-hosting.md.
@@ -175,6 +177,7 @@ const defaultSettings: RepoSettings = {
   codexHarness: false,
   signedCommits: false,
   repoIntelligence: false,
+  linearIssues: false,
   botLogin: "pullfrog[bot]",
   botUserId: "226033991",
   appPermissions: { contents: "write", workflows: "write" },
