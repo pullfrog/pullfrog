@@ -26,10 +26,9 @@
  *
  *   2. BYOK provider billing-exhausted (#835) — DeepSeek "Insufficient
  *      Balance", Anthropic "credit balance is too low", OpenCode Zen
- *      `CreditsError`, Gemini "spending cap", a ChatGPT workspace out of
- *      credits. Checked before api-key auth because billing-exhausted responses
- *      often carry 401 status codes that `isApiKeyAuthError` would otherwise
- *      mis-classify.
+ *      `CreditsError`, a ChatGPT workspace out of credits. Checked before
+ *      api-key auth because billing-exhausted responses often carry 401 status
+ *      codes that `isApiKeyAuthError` would otherwise mis-classify.
  *
  *   2a. A ChatGPT plan that lacks the model (#1763) — OpenAI refuses the first
  *      call. Checked beside the routable-endpoint refusal: no key is at fault.
@@ -37,7 +36,7 @@
  *      credits, and Anthropic refusing a model to one on zero data retention.
  *
  *   2b. Provider usage limit (#1474) — a capped subscription window or a
- *      configured workspace limit; "wait or raise it", never "top up".
+ *      spend limit the customer set; "wait or raise it", never "top up".
  *
  *   3. API-key auth error — `isApiKeyAuthError` sniffs the raw error string
  *      (or the activity-timeout hang body when present, since that's where

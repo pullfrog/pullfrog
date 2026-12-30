@@ -39,6 +39,13 @@ const ANTHROPIC_SPEND_CAP_PATTERN =
  */
 export const OPENCODE_BUDGET_PATTERN = /\bBudgetLimitError\b|\bSpend limit exhausted\b/i;
 
+/**
+ * A spend ceiling the customer set at Meta, OpenAI (message or error code), Gemini, Vercel's AI Gateway or a
+ * relay (`budget exceeded for MONTHLY period`). It lifts with the next period, or once they raise it.
+ */
+const CUSTOMER_SPEND_LIMIT_PATTERN =
+  /\b(?:reached|exceeded|exceeding) its (?:monthly )?spend(?:ing)? (?:limit|cap)\b|_spend_limit_exceeded\b|\bAPI key budget exceeded\b|\bbudget exceeded for \w+ period\b/i;
+
 export function findAnthropicSpendCap(text: string): { regainAt: string | null } | null {
   const match = ANTHROPIC_SPEND_CAP_PATTERN.exec(text);
   if (!match) return null;
@@ -71,12 +78,14 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   // Codex on a ChatGPT workspace: `Your workspace is out of credits. Add credits to continue.`
   { regex: /workspace is out of credits/i, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
   { regex: /credit balance is too low/i, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
-  // "spending cap" (Gemini) and "spending limit" (xAI, #1076) are the same
-  // condition in two house styles — a configured ceiling was reached.
-  { regex: /spending (?:cap|limit)/i, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
   // xAI exhausts credits and the monthly ceiling in one 403 whose status code
   // sits nowhere near a `status:` key, so no status pattern below fires (#1076).
   { regex: /used all available credits/i, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
+  // after xAI's, whose one sentence can also mean an empty wallet.
+  { regex: CUSTOMER_SPEND_LIMIT_PATTERN, label: PROVIDER_USAGE_LIMIT_LABEL },
+  // "spending cap" (Gemini) and "spending limit" (xAI, #1076) are the same
+  // condition in two house styles — a configured ceiling was reached.
+  { regex: /spending (?:cap|limit)/i, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
   // Gemini's daily / free-tier cap. it tells the user to "check your plan and
   // billing details" in its own words but matches none of the wallet wordings
   // above, so it fell to the catch-all `quota` label — which is not the label

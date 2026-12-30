@@ -99,10 +99,10 @@ describe("detectProviderError", () => {
       expect(detectProviderError(stderr)).toBe("provider billing exhausted");
     });
 
-    it("classifies Gemini spending-cap RESOURCE_EXHAUSTED as billing exhausted, not 429", () => {
+    it("classifies Gemini spending-cap RESOURCE_EXHAUSTED as a usage limit, not 429", () => {
       const stderr =
         'statusCode: 429, body: {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": "Your project has exceeded its monthly spending cap..."}';
-      expect(detectProviderError(stderr)).toBe("provider billing exhausted");
+      expect(detectProviderError(stderr)).toBe("provider usage limit reached");
     });
 
     it("classifies bare 'Insufficient balance' as billing exhausted", () => {
