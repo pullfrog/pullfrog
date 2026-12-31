@@ -4,6 +4,7 @@ import { isIssueTarget, type PayloadEvent, runFileEditPath } from "../external.t
 import { LIFECYCLE_HOOK_TIMEOUT_MS } from "../lifecycle.ts";
 import { NON_COMMITTING_MODES } from "../modes.ts";
 import type { ToolState } from "../toolState.ts";
+import { watchdogBudgetMs } from "../utils/activity.ts";
 import { log } from "../utils/cli.ts";
 import { LEARNINGS_BUDGET, LEARNINGS_SHRINK_TARGET } from "../utils/learningsTruncate.ts";
 import { $ } from "../utils/shell.ts";
@@ -23,6 +24,8 @@ import {
   MAX_POST_RUN_RETRIES,
   mergeAgentUsage,
   type PostRunIssues,
+  REFLECTION_BUDGET_MS,
+  SHRINK_REFLECTION_BUDGET_MS,
   type StopHookFailure,
   type SummaryStale,
   type UnsubmittedReview,
@@ -521,6 +524,16 @@ export function buildReflectionPrompt(ctx: AgentRunContext): string | undefined 
   ].join("\n\n");
 }
 
+/** the reflection turn's time limit, ending a minute before the run's own so the harness has time to stop. */
+function reflectionBudgetMs(ctx: AgentRunContext): number {
+  const shrinking = (ctx.toolState.learningsSeed?.length ?? 0) > LEARNINGS_BUDGET;
+  const limitMs = shrinking ? SHRINK_REFLECTION_BUDGET_MS : REFLECTION_BUDGET_MS;
+  const remainingMs = (ctx.deadlineAt ?? Number.POSITIVE_INFINITY) - Date.now();
+  // whole ms: a fractional `timeout-minutes` makes a fractional deadline, which `AbortSignal.timeout` refuses
+  const cappedMs = Math.min(limitMs, Math.floor(remainingMs) - 60_000);
+  return watchdogBudgetMs(cappedMs, "PULLFROG_E2E_REFLECTION_BUDGET_MS");
+}
+
 /**
  * prompt for a dedicated post-run reflection turn nudging the agent to edit
  * the rolling learnings file if it discovered anything worth persisting.
@@ -588,7 +601,8 @@ function buildLearningsReflectionPrompt(params: {
  *
  * the reflection prompt (`buildReflectionPrompt`, built when it is due) fires
  * exactly once, after the gates first observe a clean state. it's a one-shot
- * nudge (e.g. "update learnings if relevant"), not a gate, so it does not consume the gate-retry budget. if
+ * nudge (e.g. "update learnings if relevant"), not a gate, so it does not consume the gate-retry budget,
+ * and it gets `REFLECTION_BUDGET_MS` (longer to shrink an over-budget file) rather than an ordinary turn's time. if
  * the reflection turn dirties the tree, the loop picks that up on the next
  * iteration via the normal dirty-tree gate.
  *
@@ -600,7 +614,12 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
   ctx: AgentRunContext;
   initialResult: R;
   initialUsage: AgentUsage | undefined;
-  resume: (context: { prompt: string; previousResult: R }) => Promise<R>;
+  /** `signal` is set on a turn with a time limit of its own: the harness stops the turn when it aborts. */
+  resume: (context: {
+    prompt: string;
+    previousResult: R;
+    signal?: AbortSignal | undefined;
+  }) => Promise<R>;
   canResume?: ((result: R) => boolean) | undefined;
 }): Promise<AgentResult> {
   let result = params.initialResult;
@@ -639,9 +658,12 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
       // literal word "done". the prompt itself tells the agent not to call
       // set_output (defense one); we also snapshot + restore as defense two.
       const preReflectionOutput = params.ctx.toolState.output;
+      const budgetMs = reflectionBudgetMs(params.ctx);
+      const signal = AbortSignal.timeout(budgetMs);
       const reflectionResult = await params.resume({
         prompt: reflectionPrompt,
         previousResult: result,
+        signal,
       });
       params.ctx.toolState.output = preReflectionOutput;
       aggregatedUsage = mergeAgentUsage(aggregatedUsage, reflectionResult.usage);
@@ -652,9 +674,10 @@ export async function runPostRunRetryLoop<R extends AgentResult>(params: {
         // the pre-reflection result and exit without re-running the gates
         // (which would risk a flaky false-positive hook failure right after
         // it just passed).
-        log.warning(
-          `» reflection turn failed (${reflectionResult.error ?? "unknown error"}), preserving prior successful result`
-        );
+        const reason = signal.aborted
+          ? `stopped after ${Math.round(budgetMs / 1000)}s`
+          : `failed (${reflectionResult.error ?? "unknown error"})`;
+        log.warning(`» reflection turn ${reason}, preserving prior successful result`);
         result = preReflection;
         break;
       }

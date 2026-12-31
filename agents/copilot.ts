@@ -412,6 +412,7 @@ type RunParams = {
   onToolUse?: ((event: AgentToolUseEvent) => void) | undefined;
   onToolError?: ((event: AgentToolErrorEvent) => void) | undefined;
   todoTrackerCancel?: (() => void) | undefined;
+  signal?: AbortSignal | undefined;
 };
 
 type CopilotRunResult = AgentResult & {
@@ -498,6 +499,7 @@ async function runCopilot(params: RunParams): Promise<CopilotRunResult> {
       env: params.env,
       activityTimeout: AGENT_ACTIVITY_TIMEOUT_MS,
       onActivityTimeout: params.onActivityTimeout,
+      signal: params.signal,
       stdio: ["ignore", "pipe", "pipe"],
       killGroup: true,
       retain: "none",
@@ -663,6 +665,7 @@ export const copilot = agent({
           ...runnerArgs,
           priorTotals: c.previousResult.totals,
           args: [...baseArgs, `--resume=${c.previousResult.sessionId ?? ""}`, "-p", c.prompt],
+          signal: c.signal,
         }),
     });
 

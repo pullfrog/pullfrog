@@ -764,9 +764,13 @@ async function runTurns(ctx: AgentRunContext, session: OpencodeSession): Promise
   // aborts. `AbortSignal.any` keeps run-scoped cancellation reaching the
   // in-flight turn.
   let turnController = new AbortController();
+  // the time limit the post-run loop put on the current turn, if any
+  let turnLimit: AbortSignal | undefined;
   const nextTurnSignal = () => {
     turnController = new AbortController();
-    return AbortSignal.any([runController.signal, turnController.signal]);
+    const signals = [runController.signal, turnController.signal];
+    if (turnLimit) signals.push(turnLimit);
+    return AbortSignal.any(signals);
   };
 
   const steerFromChat = chatSteering(ctx, session, opencodeGeneration() === 2);
@@ -915,7 +919,10 @@ async function runTurns(ctx: AgentRunContext, session: OpencodeSession): Promise
       ctx,
       initialResult: initial,
       initialUsage: initial.usage,
-      resume: async (c) => runReadableTurn(c.prompt),
+      resume: async (c) => {
+        turnLimit = c.signal;
+        return runReadableTurn(c.prompt);
+      },
     });
 
     // gate the todo-tracker flush on the post-run loop's final verdict

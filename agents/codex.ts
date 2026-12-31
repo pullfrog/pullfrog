@@ -731,6 +731,7 @@ type RunParams = {
   onActivityTimeout?: (() => void) | undefined;
   onToolUse?: ((event: AgentToolUseEvent) => void) | undefined;
   onToolError?: ((event: AgentToolErrorEvent) => void) | undefined;
+  signal?: AbortSignal | undefined;
 };
 
 type CodexRunResult = AgentResult & { threadId?: string | undefined };
@@ -996,7 +997,9 @@ async function runCodex(params: RunParams): Promise<CodexRunResult> {
       env: params.env,
       activityTimeout: AGENT_ACTIVITY_TIMEOUT_MS,
       onActivityTimeout: params.onActivityTimeout,
-      signal: reconnects.signal,
+      signal: params.signal
+        ? AbortSignal.any([reconnects.signal, params.signal])
+        : reconnects.signal,
       // stdin MUST be `ignore`: codex reads a piped stdin as an extra `<stdin>`
       // prompt block and blocks on EOF, so an inherited pipe hangs the run
       // before the first model call.
@@ -1270,6 +1273,7 @@ export const codex = agent({
         runCodexPastCyberFlags({
           ...runnerArgs,
           args: resumeArgs(c.previousResult.threadId ?? "", c.prompt),
+          signal: c.signal,
         }),
     });
 

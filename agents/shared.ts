@@ -150,6 +150,14 @@ export const DEADLINE_RESERVE_MS = 5 * 60_000;
 /** a `reviewfrog` lens's budget: leaves 4,608 of 4,615 finished lenses untouched (#1524). */
 export const LENS_BUDGET_MS = 20 * 60_000;
 
+/** the learnings turn runs after the work is done, so a provider that stalls it must not hold the run open.
+ * the longest of 1,029 took 136s (#2005). */
+export const REFLECTION_BUDGET_MS = 3 * 60_000;
+
+/** the same limit when the turn has a learnings file over `LEARNINGS_BUDGET` to cut down, which is real work:
+ * 12 of 19 such turns ran past 3 minutes, the longest 697s, and all 19 saved. */
+export const SHRINK_REFLECTION_BUDGET_MS = 15 * 60_000;
+
 /** why a subagent dispatch is refused, on both harnesses (#1666, #1718). */
 export const RESERVE_DISPATCH_REFUSAL =
   "the run is within 5 minutes of its time limit, so no subagent may start. Submit your work now, with what you have.";
