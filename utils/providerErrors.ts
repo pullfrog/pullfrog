@@ -118,8 +118,9 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   { regex: ANTHROPIC_SPEND_CAP_PATTERN, label: PROVIDER_USAGE_LIMIT_LABEL },
   // Vercel's AI Gateway plan, whose 5-hour window is a 429 and whose monthly credit is a 403:
   // `Your Vercel Token Pass 5-hour limit is used up. It resets in 2h 36m (…)`, `… credits are used up until …`.
+  // Go's 402 when the balance meant to cover its limit is empty too: `Your OpenCode Go limit is used up. …`.
   {
-    regex: /Token Pass (?:5-hour limit is|credits are) used up/i,
+    regex: /\blimit is used up\b|Token Pass credits are used up/i,
     label: PROVIDER_USAGE_LIMIT_LABEL,
   },
   // Zen's free tier, before and after #1759: `Free usage limit reached. Connect a provider or …`.
