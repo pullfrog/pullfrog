@@ -1220,15 +1220,15 @@ export const bundledProviders = {
         openRouterEffort: ["low", "medium", "high", "xhigh", "max"],
         openRouterResolve: "openrouter/moonshotai/kimi-k3.2-flash",
       },
-      // DeepSeek and Muse Spark are deliberately ABSENT even though Go serves
-      // them and prices DeepSeek Pro below Zen. each sits behind a per-workspace
-      // opt-in that is off by default — measured, the run dies with
-      // `RegionError` ("only available hosted in China") and `DataPolicyError`
-      // ("collects data used to improve its quality"). that toggle lives on the
-      // CUSTOMER's OpenCode workspace, so no change here can satisfy it, and a
-      // picker row that fails for almost everyone is worse than none. DeepSeek
-      // stays reachable ungated via `deepseek/*`, `opencode/*` and
-      // `openrouter/*`; both remain runnable by full specifier once opted in.
+      // hosted in China, like `longcat` below: a run ends on `RegionError` until the customer
+      // allows that in their OpenCode workspace. see wiki/models-catalog.md.
+      "deepseek-flash": {
+        displayName: "DeepSeek Flash",
+        resolve: "opencode-go/deepseek-v4.1-flash",
+        effort: ["low", "high", "max"],
+        openRouterEffort: ["none", "low", "high", "max"],
+        openRouterResolve: "openrouter/deepseek/deepseek-v4.1-flash-1214",
+      },
       // Alibaba — Zen serves Max and Flash too (see `opencode/qwen-max`); Plus
       // is Go-only.
       "qwen-max": {
@@ -1327,8 +1327,8 @@ export const bundledProviders = {
         effort: ["low", "medium", "high", "xhigh"],
         openRouterResolve: "openrouter/x-ai/grok-4.7",
       },
-      // Meta — Go's first paid Muse id (2026-12-16). unlike the Muse Spark
-      // contributor tier above, it sits behind no workspace data-policy opt-in.
+      // Meta — Go's first paid Muse id (2026-12-16). unlike Go's
+      // contributor models, it sits behind no workspace data-policy opt-in.
       "muse-ember": {
         displayName: "Muse Ember",
         resolve: "opencode-go/muse-ember-1.1",
