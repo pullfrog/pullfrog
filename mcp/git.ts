@@ -27,6 +27,7 @@ import {
 import { executeLifecycleHook, type LifecycleHookFailure } from "../utils/lifecycle.ts";
 import { isOutsideThread } from "../utils/payload.ts";
 import { $, gitAsync } from "../utils/shell.ts";
+import { uncommittedEdits } from "../utils/worktree.ts";
 import { assertNoRefusedPush } from "./currentObject.ts";
 import { resolveRepoCtx } from "./resolveRepoCtx.ts";
 import type { ToolContext } from "./server.ts";
@@ -516,7 +517,7 @@ export function PushBranchTool(ctx: ToolContext) {
       'Example: `push_branch({})` to push the current branch. Example: `push_branch({ branchName: "pr-1" })` to push a specific local branch. ' +
       "If specifying branchName, use the LOCAL branch name (e.g., 'pr-1'), not the remote branch name. " +
       "The correct remote and remote branch are determined automatically from branch config set by checkout_pr. " +
-      "Requires a clean working tree. Runs the repository prepush hook (if configured) — best-effort. If the hook fails, the tool returns the failure output and every subsequent call this run skips the hook. " +
+      "Refuses while this run has uncommitted edits. Runs the repository prepush hook (if configured) — best-effort. If the hook fails, the tool returns the failure output and every subsequent call this run skips the hook. " +
       "Never force push unless explicitly requested. Pushes to the default branch are blocked in restricted mode. " +
       "If the response reports a timeout, the underlying push may have actually succeeded — verify with `git log origin/<branch>` (or this tool with command 'log') before retrying, otherwise you'll push a duplicate.",
     parameters: PushBranch,
@@ -563,11 +564,12 @@ export function PushBranchTool(ctx: ToolContext) {
       }
 
       // reject push if working tree is dirty — forces agent to commit or discard before pushing
-      const status = $("git", ["status", "--porcelain"], { cwd, log: false });
+      const start = repoState.dirtyAtStart;
+      const status = uncommittedEdits({ cwd, start });
       if (status) {
         throw new Error(
-          `push blocked: working tree is not clean (tracked changes and/or untracked files). commit, discard, or remove stray artifacts before pushing.\n\n` +
-            `git status:\n${status}` +
+          `push blocked: this run left uncommitted files (tracked changes and/or untracked files). commit, discard, or remove stray artifacts before pushing.\n\n` +
+            `uncommitted:\n${status}` +
             (ctx.toolState.prepushFailureCount > 0
               ? "\n\nnote: the prepush hook failed earlier this run — once the working tree is clean, push_branch will skip the hook."
               : "")
@@ -596,7 +598,7 @@ export function PushBranchTool(ctx: ToolContext) {
         // changes uncommitted — pushing now would silently drop them, and the
         // agent would report a "successful push" of code the hook had expected
         // to be included.
-        const postHookStatus = $("git", ["status", "--porcelain"], { cwd, log: false });
+        const postHookStatus = uncommittedEdits({ cwd, start });
         if (postHookStatus) {
           throw new Error(
             `push blocked: the prepush hook modified the working tree. those changes are not included in the push. commit or discard them (or change the hook to not mutate tracked files) before retrying.\n\n` +

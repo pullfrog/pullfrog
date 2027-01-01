@@ -38,6 +38,9 @@ export type PrBranch = { url: string; branch: string };
  */
 export type CommentableLines = { RIGHT: Set<number>; LEFT: Set<number> };
 
+/** each uncommitted path: git's status letters, and a hash of what it holds. */
+export type DirtyFiles = Map<string, { status: string; content: string }>;
+
 /** access tier of a checked-out repo, drives token routing + push gating. */
 export type RepoAccess = "primary" | "write" | "read";
 
@@ -81,6 +84,8 @@ export interface RepoToolState {
   // checks out the merge commit as a detached SHA). without the kind tag,
   // detached-entry runs would trivially accept any future detached state.
   initialHead?: { kind: "branch"; name: string } | { kind: "detached"; sha: string };
+  // the primary checkout's uncommitted files before the agent started; a secondary is a fresh clone
+  dirtyAtStart?: DirtyFiles | undefined;
   // issue or PR number (same number space in GitHub)
   issueNumber?: number;
   // PR HEAD sha at checkout time — used to detect new commits pushed during a review

@@ -139,7 +139,12 @@ import {
   type VertexCredentials,
 } from "./utils/vertex.ts";
 import { resolveDeadline, resolveRun } from "./utils/workflow.ts";
-import { dirtyTrackedPaths, gitStatusSummary, restoreDirtiedSince } from "./utils/worktree.ts";
+import {
+  dirtyTrackedPaths,
+  gitStatusSummary,
+  restoreDirtiedSince,
+  snapshotDirtyFiles,
+} from "./utils/worktree.ts";
 
 export { Inputs } from "./utils/payload.ts";
 
@@ -954,6 +959,8 @@ export async function main(): Promise<MainResult> {
       onExitSignal(() => persistSummary(ctxForExit));
     }
 
+    // before the background install, whose lifecycle scripts rewrite files until it restores them
+    primaryRepoState(toolState).dirtyAtStart = snapshotDirtyFiles();
     startInstallation(toolContext);
 
     logRunStartup({ payload, toolState, resolvedModel, agentId, jobLimit: runInfo.jobLimit });

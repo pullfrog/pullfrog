@@ -100,10 +100,10 @@ export function computeModes(params: {
   // commit_changes tool (API-created, GitHub-signed commits — no push step)
   const commitStep = signedCommits
     ? `commit via \`${t("commit_changes")}\` — it lands a GitHub-signed commit directly on the remote branch (no push step)`
-    : `commit locally via shell (\`git add . && git commit -m "..."\`)`;
+    : `commit your files locally via shell (\`git add <files> && git commit -m "..."\`)`;
   const finalizeStep = signedCommits
-    ? `confirm a clean working tree (\`git status\`) — your \`${t("commit_changes")}\` calls already landed the work on the remote`
-    : `confirm a clean working tree, then push via \`${t("push_branch")}\``;
+    ? `confirm you left nothing uncommitted (\`git status\`) — your \`${t("commit_changes")}\` calls already landed the work on the remote`
+    : `confirm you left nothing uncommitted, then push via \`${t("push_branch")}\``;
   // codex runs with subagents off unless the `codex-subagents` rollout drew it (action/agents/codex.ts),
   // and copilot strips its `task` tool (action/agents/copilot.ts)
   const subagents = agentId === "codex" ? (params.codexSubagents ?? false) : agentId !== "copilot";
@@ -414,7 +414,7 @@ ${PR_SUMMARY_FORMAT}`,
 
 3. **Merge Attempt**:
    - Run \`git merge ${signedCommits ? "--no-commit " : ""}origin/<base_branch>\` via shell.
-   - If it succeeds automatically, ${signedCommits ? `conclude it via \`${t("commit_changes")}\` (it turns the pending merge into a signed merge commit on the remote)` : `confirm a clean working tree, push via \`${t("push_branch")}\` (same push/prepush guidance as Build mode in *SYSTEM*)`}, and call \`${t("report_progress")}\` with a brief success note or the exact error if it failed — **then stop; do not run steps 4–5.**
+   - If it succeeds automatically, ${signedCommits ? `conclude it via \`${t("commit_changes")}\` (it turns the pending merge into a signed merge commit on the remote)` : `confirm you left nothing uncommitted, push via \`${t("push_branch")}\` (same push/prepush guidance as Build mode in *SYSTEM*)`}, and call \`${t("report_progress")}\` with a brief success note or the exact error if it failed — **then stop; do not run steps 4–5.**
    - If it fails (conflicts), resolve them manually (continue to steps 4–5).
 
 4. **Resolve Conflicts**:
@@ -445,7 +445,7 @@ ${PR_SUMMARY_FORMAT}`,
    - if code changes are needed: review your own diff before committing — verify only intended changes are present, no debug artifacts remain, and the changes are clean enough that a senior engineer would approve without hesitation
 
 4. Finalize:
-   - if code changes were made, get them onto a pull request (new or existing) using ${signedCommits ? `\`${t("commit_changes")}\`` : `\`${t("push_branch")}\``} and \`${t("create_pull_request")}\` as needed. \`git status\` must be clean before you finish (see *SYSTEM* Git rules if this fails).
+   - if code changes were made, get them onto a pull request (new or existing) using ${signedCommits ? `\`${t("commit_changes")}\`` : `\`${t("push_branch")}\``} and \`${t("create_pull_request")}\` as needed. leave nothing of yours uncommitted (see *SYSTEM* Git rules if this fails).
    - call \`${t("report_progress")}\` once with results — include exact tool errors if push or PR creation failed. skip this only when a standalone comment on the current target was the task's sole requested deliverable
    - if the task involved labeling or other GitHub operations, perform those directly`,
     },

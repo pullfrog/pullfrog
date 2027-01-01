@@ -3,17 +3,17 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isIssueTarget, type PayloadEvent, runFileEditPath } from "../external.ts";
 import { LIFECYCLE_HOOK_TIMEOUT_MS } from "../lifecycle.ts";
 import { NON_COMMITTING_MODES } from "../modes.ts";
-import type { ToolState } from "../toolState.ts";
+import { primaryRepoState, type ToolState } from "../toolState.ts";
 import { watchdogBudgetMs } from "../utils/activity.ts";
 import { log } from "../utils/cli.ts";
 import { LEARNINGS_BUDGET, LEARNINGS_SHRINK_TARGET } from "../utils/learningsTruncate.ts";
-import { $ } from "../utils/shell.ts";
 import {
   SPAWN_ACTIVITY_TIMEOUT_CODE,
   SPAWN_TIMEOUT_CODE,
   SpawnTimeoutError,
   spawn,
 } from "../utils/subprocess.ts";
+import { uncommittedEdits } from "../utils/worktree.ts";
 import {
   type AgentResult,
   type AgentRunContext,
@@ -31,14 +31,15 @@ import {
   type UnsubmittedReview,
 } from "./shared.ts";
 
-/** post-run working-tree status. routed through `$()` so it is sandboxed with a
+/** what the run left uncommitted in the primary checkout. routed through `$()` so it is sandboxed with a
  * filtered env in CI — a planted `~/.gitconfig` core.fsmonitor / hooksPath / filter
  * then fires in a fresh PID namespace, not the action process. `$()` throws on
  * non-zero → the catch returns "". kept here (action-runtime) rather than in the
  * broadly-shared `shared.ts` so the shell sandbox stays out of the root TS program. */
-export function getGitStatus(): string {
+export function getGitStatus(toolState: ToolState): string {
   try {
-    return $("git", ["status", "--porcelain"], { log: false });
+    const start = primaryRepoState(toolState).dirtyAtStart;
+    return uncommittedEdits({ cwd: process.cwd(), start });
   } catch {
     return "";
   }
@@ -312,13 +313,16 @@ export async function collectPostRunIssues(
   // tool-installed `node_modules/`) and the worktree is ephemeral, so
   // nudging the agent to commit it would produce a spurious PR. see
   // `NON_COMMITTING_MODES` in `action/modes.ts`.
-  const status = getGitStatus();
+  const status = getGitStatus(ctx.toolState);
   const mode = ctx.toolState.selectedMode;
   if (status) {
     // Enrich answers an issue, so it owes no commit either. it stays out of the set, which also
     // refuses pushes: a repo's own Enrich instructions may ask for a change.
     if (mode && (mode === "Enrich" || NON_COMMITTING_MODES.has(mode))) {
       log.info(`» dirty-tree gate suppressed: mode \`${mode}\` need not commit`);
+    } else if (ctx.payload.push === "disabled") {
+      // a later workflow step may be waiting for these files, and the prompt would have them discarded
+      log.info("» dirty-tree gate suppressed: this run can't push");
     } else {
       issues.dirtyTree = status;
     }
