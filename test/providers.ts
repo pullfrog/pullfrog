@@ -163,10 +163,11 @@ export const providers: ProviderEntry[] = [
     ciCostExcluded: true,
   },
   {
-    // CI pays with its job token under `copilot-requests: write`, billed to the pullfrog org. every
-    // alias here is another vendor's model under one credential, so the flagship covers the route.
+    // CI pays with its job token under `copilot-requests: write`, billed to the pullfrog org. that
+    // token reaches a named model only once a Copilot policy enables it, so a flagship that moves with
+    // its alias broke at every bump. `action-agents` pins a named one (`defaultModels` in run.ts).
     name: "github-copilot",
-    flagship: "github-copilot/claude-sonnet",
+    flagship: "github-copilot/auto",
     agent: "copilot",
     flagshipOnly: true,
   },

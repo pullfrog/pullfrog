@@ -64,6 +64,9 @@ export interface ModelAlias {
   fallback: string | undefined;
   /** dynamic-resolution discriminant — see ModelRouting docs */
   routing: ModelRouting | undefined;
+  /** the provider picks the model once the run starts. unlike a routing entry the CLI takes `resolve`
+   * as written, but it is no models.dev id, so nothing shows, checks or bumps it as one. */
+  providerPicked: boolean;
   /** alias key (within same provider) of the cheaper sibling reviewfrog should
    * use as its lens-fanout subagent. e.g. claude-opus → "claude-sonnet". */
   subagentModel: string | undefined;
@@ -99,6 +102,8 @@ interface ModelDef {
   fallback?: string;
   /** dynamic-resolution discriminant — see ModelRouting docs */
   routing?: ModelRouting;
+  /** the provider picks the model once the run starts — see ModelAlias.providerPicked */
+  providerPicked?: boolean;
   /** alias key (within same provider) of the cheaper sibling reviewfrog should
    * use as its lens-fanout subagent (e.g. claude-opus → "claude-sonnet"). */
   subagentModel?: string;
@@ -1359,6 +1364,15 @@ export const bundledProviders = {
     envVars: ["COPILOT_GITHUB_TOKEN"],
     preview: true,
     models: {
+      // the default because Copilot Free and Student include no named model. no `effort`: the CLI
+      // refuses an effort level beside it.
+      auto: {
+        displayName: "Chosen by Copilot",
+        description: "Included in every Copilot plan",
+        resolve: "github-copilot/auto",
+        preferred: true,
+        providerPicked: true,
+      },
       "claude-fable": {
         displayName: "Claude Fable",
         resolve: "github-copilot/claude-fable-5.2",
@@ -1369,7 +1383,6 @@ export const bundledProviders = {
         displayName: "Claude Opus",
         resolve: "github-copilot/claude-opus-5.6",
         effort: ["low", "medium", "high", "xhigh", "max"],
-        preferred: true,
         subagentModel: "claude-sonnet",
       },
       "claude-sonnet": {
@@ -2163,6 +2176,7 @@ function flattenAliases(source: Record<string, ProviderConfig>): ModelAlias[] {
       isFree: def.isFree ?? false,
       fallback: def.fallback,
       routing: def.routing,
+      providerPicked: def.providerPicked ?? false,
       // subagentModel is stored as an alias key local to the provider; expand
       // here to a fully-qualified slug so callers can look up the target alias
       // directly without re-deriving the provider.

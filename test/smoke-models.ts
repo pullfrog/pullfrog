@@ -29,10 +29,10 @@ const seen = new Set<string>();
 
 for (const alias of modelAliases) {
   // routing slugs (bedrock/byok) have no fixed `resolve` to test against —
-  // the model ID is supplied at run time via a per-run env var. skipping
+  // the model ID is supplied at run time via a per-run env var, or picked by the provider. skipping
   // here matches the bumps cron + catalog drift test.
-  if (alias.routing) {
-    results.push({ model: alias.slug, status: "skip", detail: "routing slug (no fixed resolve)" });
+  if (alias.routing || alias.providerPicked) {
+    results.push({ model: alias.slug, status: "skip", detail: "no fixed model behind the slug" });
     continue;
   }
 

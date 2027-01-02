@@ -387,6 +387,11 @@ export function chatgptPlanRefusal(text: string): string | undefined {
   )?.[1];
 }
 
+/** the model Copilot refused to run: outside the account's plan, or not enabled in a model policy. */
+export function copilotModelRefusal(text: string): string | undefined {
+  return /Execution failed: Model "([^"]+)" is not available/.exec(text)?.[1];
+}
+
 /** OpenAI refusing Codex, and only Codex, to an organization that takes its monthly API credits. */
 export function isCodexCreditsRefusal(text: string): boolean {
   return text.includes("codex_byok_restricted_by_api_credit_promo");

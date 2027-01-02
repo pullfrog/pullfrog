@@ -32,8 +32,10 @@
  *
  *   2a. A ChatGPT plan that lacks the model (#1763) — OpenAI refuses the first
  *      call. Checked beside the routable-endpoint refusal: no key is at fault.
- *      Beside it, OpenAI refusing Codex to an organization on its monthly API
- *      credits, and Anthropic refusing a model to one on zero data retention.
+ *      Beside it, a Copilot plan or policy that lacks the model
+ *      (pullfrog/pullfrog#158), OpenAI refusing Codex to an organization on its
+ *      monthly API credits, and Anthropic refusing a model to one on zero data
+ *      retention.
  *
  *   2b. Provider usage limit (#1474) — a capped subscription window or a
  *      spend limit the customer set; "wait or raise it", never "top up".
@@ -92,6 +94,7 @@ import { PLUGINS_INACTIVE_MARKER } from "./openCodeModels.ts";
 import { PROVIDER_DASHBOARDS } from "./providerDashboards.ts";
 import {
   chatgptPlanRefusal,
+  copilotModelRefusal,
   extractProviderId,
   findAnthropicSpendCap,
   isCodexCreditsRefusal,
@@ -487,6 +490,19 @@ function formatChatgptPlanRefusal(ctx: RenderContext, params: { model: string })
   });
 }
 
+function formatCopilotModelRefusal(ctx: RenderContext, params: { model: string }): string {
+  return renderFailure({
+    headline: `GitHub Copilot won't run \`${params.model}\` on this account.`,
+    detail:
+      "The account's Copilot plan or a model policy leaves it out. Copilot Free and Student include only **Chosen by Copilot**, so pick that. On other plans, pick another model or enable this one in the Copilot model policies.",
+    details: providerResponse(ctx),
+    links: [
+      pickModelLink(ctx.repo),
+      { label: "GitHub Copilot setup", url: "https://pullfrog.com/docs/copilot" },
+    ],
+  });
+}
+
 function formatCodexCreditsRefusal(ctx: RenderContext): string {
   return renderFailure({
     headline: "OpenAI blocks Codex for organizations on its monthly API credits benefit.",
@@ -590,6 +606,9 @@ function renderRunErrorBody(ctx: RenderContext): string {
 
   const unservedModel = chatgptPlanRefusal(message);
   if (unservedModel) return formatChatgptPlanRefusal(ctx, { model: unservedModel });
+
+  const refusedModel = copilotModelRefusal(message);
+  if (refusedModel) return formatCopilotModelRefusal(ctx, { model: refusedModel });
 
   if (isCodexCreditsRefusal(message)) return formatCodexCreditsRefusal(ctx);
 

@@ -26,12 +26,13 @@ const isSubscription = (name: string) => subscriptionNameSchema.safeParse(name).
  * subscription before an API key, the order startup selection pays in. routing entries (Bedrock,
  * Vertex, Azure, OpenAI-compatible) are left to the runner's `routedModels`, since their model id
  * often lives in the workflow, out of the console's sight. so is a provider behind a gateway (`ANTHROPIC_BASE_URL`, keyless included), whose base URL needs
- * opencode config `ask_model` does not write. the console lists the same thing from stored
+ * opencode config `ask_model` does not write, and Copilot's own choice, which only its CLI can ask
+ * for. the console lists the same thing from stored
  * credential names, the runner from what it holds.
  */
 export function callableModels(credentials: readonly string[]): CallableModel[] {
   return modelAliases.flatMap((alias) => {
-    if (alias.hidden || alias.fallback || alias.routing) return [];
+    if (alias.hidden || alias.fallback || alias.routing || alias.providerPicked) return [];
     const gateway = PROVIDER_GATEWAY_URL_ENV[alias.provider];
     if (gateway && credentials.includes(gateway)) return [];
     const credential = [...getModelManagedCredentials(alias.slug), ...getModelEnvVars(alias.slug)]

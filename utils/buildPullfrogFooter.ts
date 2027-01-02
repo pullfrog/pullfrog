@@ -93,10 +93,12 @@ function formatModelLabel(params: {
     modelAliases.find((a) => a.resolve === params.model || a.openRouterResolve === params.model);
   // name the model that ran, not its alias: an alias moves to newer versions,
   // so its name would misdescribe this run once it does. a routing alias's
-  // target is a sentinel, so it keeps its name.
-  const modelName = slugAlias?.routing
-    ? slugAlias.displayName
-    : modelIdLabel(slugAlias?.resolve ?? params.model);
+  // target is a sentinel, so it keeps its name, as does one whose provider
+  // hasn't said yet which model it picked.
+  const modelName =
+    slugAlias?.routing || slugAlias?.providerPicked
+      ? slugAlias.displayName
+      : modelIdLabel(slugAlias?.resolve ?? params.model);
   // OSS runs have their model costs covered by the program — surface that
   // (and link to the application) instead of the BYOK `(free)` note. an OSS
   // run that overrode a configured pick must say so here: this branch returns

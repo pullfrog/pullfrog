@@ -64,8 +64,9 @@ describe("models.dev validity", async () => {
   for (const alias of modelAliases) {
     // routing slugs (e.g. bedrock/byok) have no fixed `resolve` — the actual
     // model ID is read from a separate env var at run time. skip drift checks
-    // since there's no models.dev entry to validate against.
-    if (alias.routing) continue;
+    // since there's no models.dev entry to validate against. the same goes for
+    // one whose model the provider picks (github-copilot/auto).
+    if (alias.routing || alias.providerPicked) continue;
 
     // aliases with a `fallback` are deprecated entries that legitimately point
     // at dead resolve targets — the fallback chain redirects callers to a live

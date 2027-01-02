@@ -32,6 +32,7 @@ import { log } from "../utils/cli.ts";
 import { installFromNpmTarball } from "../utils/install.ts";
 import { notesDir } from "../utils/learnings.ts";
 import { LOCAL_TOKEN_ENV } from "../utils/localAuth.ts";
+import { copilotModelRefusal } from "../utils/providerErrors.ts";
 import { resolveRunEffort } from "../utils/runEffort.ts";
 import { filterEnv, proxyEnv } from "../utils/secrets.ts";
 import { installBundledSkills } from "../utils/skills.ts";
@@ -86,6 +87,7 @@ async function installCopilotCli(): Promise<string> {
 type CopilotEvent =
   | { type: "session.start"; data: { sessionId: string } }
   | { type: "session.resume"; data: { sessionId?: string } }
+  | { type: "session.auto_mode_resolved"; data: { chosenModel: string } }
   | { type: "assistant.message"; data: { content: string; parentToolCallId?: string } }
   | { type: "assistant.reasoning"; data: { content: string } }
   | {
@@ -114,6 +116,7 @@ type CopilotEvent =
 const HANDLED_EVENTS: ReadonlySet<string> = new Set<CopilotEvent["type"]>([
   "session.start",
   "session.resume",
+  "session.auto_mode_resolved",
   "assistant.message",
   "assistant.reasoning",
   "tool.execution_start",
@@ -317,17 +320,20 @@ function installCopilotSkills(ctx: AgentRunContext, copilotHome: string): void {
   symlinkSync(skillsDir, link, "junction");
 }
 
-/** the bare Copilot model id to pin, or undefined to let Copilot pick its default. */
-function resolveCopilotModel(ctx: AgentRunContext): string | undefined {
+/**
+ * the bare Copilot model id to pin. a run with none gets `auto`, since with no `--model` the CLI
+ * starts on a default of its own that a plan or policy can leave out.
+ */
+function resolveCopilotModel(ctx: AgentRunContext): string {
   const specifier = ctx.resolvedModel;
-  if (!specifier) return undefined;
+  if (!specifier) return "auto";
   try {
     if (getModelProvider(specifier) === COPILOT_PROVIDER) return stripProviderPrefix(specifier);
   } catch {
     // unparseable specifier — treat it the same as a foreign one.
   }
-  log.warning(`» ${specifier} isn't a Copilot model — running Copilot on its own default instead`);
-  return undefined;
+  log.warning(`» ${specifier} isn't a Copilot model — letting Copilot pick one instead`);
+  return "auto";
 }
 
 /** levels `--reasoning-effort` accepts, from the pinned CLI's `--help`. REVALIDATE ON EVERY BUMP. */
@@ -345,7 +351,7 @@ function buildArgs(params: {
   ctx: AgentRunContext;
   mcpConfigPath: string;
   repoServers: string[];
-  model: string | undefined;
+  model: string;
   effortRung: string | undefined;
 }): string[] {
   const shellEnabled = params.ctx.payload.shell === "enabled";
@@ -372,7 +378,8 @@ function buildArgs(params: {
     `--secret-env-vars=${COPILOT_TOKEN_ENV}`,
     ...allow.flatMap((rule) => ["--allow-tool", rule]),
     ...deny.flatMap((rule) => ["--deny-tool", rule]),
-    ...(params.model ? ["--model", params.model] : []),
+    "--model",
+    params.model,
     ...(params.effortRung ? ["--reasoning-effort", params.effortRung] : []),
   ];
 }
@@ -393,8 +400,7 @@ const KEYLESS_HINT =
   "this run had no stored Copilot token, so it used the workflow's own token, which Copilot " +
   "accepts only when the workflow grants `copilot-requests: write` and the organization allows " +
   "Copilot CLI billed to it. grant the permission in the job's `permissions:` and check the " +
-  "organization's Copilot policies, or store a Copilot token in Pullfrog. the workflow's token " +
-  "also reaches fewer models than a stored one. " +
+  "organization's Copilot policies, or store a Copilot token in Pullfrog. " +
   "[GitHub Copilot setup guide](https://pullfrog.com/docs/copilot)";
 
 // ── runner ─────────────────────────────────────────────────────────────────────
@@ -411,6 +417,8 @@ type RunParams = {
   onActivityTimeout?: (() => void) | undefined;
   onToolUse?: ((event: AgentToolUseEvent) => void) | undefined;
   onToolError?: ((event: AgentToolErrorEvent) => void) | undefined;
+  /** the model behind `--model auto`, once Copilot has picked it and again whenever it switches */
+  onModelPicked: (model: string) => void;
   todoTrackerCancel?: (() => void) | undefined;
   signal?: AbortSignal | undefined;
 };
@@ -442,6 +450,10 @@ async function runCopilot(params: RunParams): Promise<CopilotRunResult> {
         return;
       case "session.resume":
         sessionId = event.data.sessionId ?? sessionId;
+        return;
+      case "session.auto_mode_resolved":
+        log.info(`» copilot picked ${event.data.chosenModel}`);
+        params.onModelPicked(event.data.chosenModel);
         return;
       case "assistant.message":
         if (event.data.parentToolCallId || !event.data.content.trim()) return;
@@ -544,8 +556,10 @@ async function runCopilot(params: RunParams): Promise<CopilotRunResult> {
         sessionError ||
         recentStderr.join("\n") ||
         `unknown error - no output from Copilot CLI (exit ${result.exitCode})`;
-      // refused before any model call, on the job token: the one cause we can name from our own state
-      const refused = totals.requests === params.priorTotals.requests;
+      // refused before any model call, on the job token: the one cause we can name from our own state.
+      // a refused model is not it, since Copilot accepted the token to say so
+      const refused =
+        totals.requests === params.priorTotals.requests && !copilotModelRefusal(reason);
       const error = params.keyless && refused ? `${reason}\n\n${KEYLESS_HINT}` : reason;
       log.error(`copilot exited with code ${result.exitCode}: ${reason}`);
       return {
@@ -600,7 +614,12 @@ export const copilot = agent({
     const repoServers = readRepoMcpServers(process.cwd());
     const mcpConfigPath = writeMcpConfig(ctx, repoServers);
 
-    const effort = resolveRunEffort(ctx);
+    const model = resolveCopilotModel(ctx);
+    // the ladder of the model that runs: the CLI refuses an effort beside `auto`
+    const effort = resolveRunEffort({
+      payload: ctx.payload,
+      resolvedModel: `${COPILOT_PROVIDER}/${model}`,
+    });
     const effortRung =
       effort.rung && COPILOT_EFFORTS.includes(effort.rung) ? effort.rung : undefined;
     if (effort.rung && !effortRung) {
@@ -610,7 +629,7 @@ export const copilot = agent({
       ctx,
       mcpConfigPath,
       repoServers: Object.keys(repoServers),
-      model: resolveCopilotModel(ctx),
+      model,
       effortRung,
     });
 
@@ -646,6 +665,10 @@ export const copilot = agent({
       usageDir: copilotHome,
       todoTrackerCancel: () => ctx.todoTracker?.cancel(),
       onToolError: ctx.onToolError,
+      // footers and `WorkflowRun.model` name the model that ran, as on every other harness
+      onModelPicked: (model: string) => {
+        ctx.toolState.model = `${COPILOT_PROVIDER}/${model}`;
+      },
     };
     const initial = await runCopilot({
       ...runnerArgs,

@@ -126,6 +126,7 @@ const BYOK_ONLY_MODELS = new Set<string>([
   "minimax-coding-plan/minimax-m4",
   "minimax-coding-plan/minimax-flash",
   // and for a GitHub Copilot plan, which also picks the Copilot CLI harness.
+  "github-copilot/auto",
   "github-copilot/claude-fable",
   "github-copilot/claude-opus",
   "github-copilot/claude-sonnet",
