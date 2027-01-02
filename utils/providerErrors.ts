@@ -55,14 +55,16 @@ export function findAnthropicSpendCap(text: string): { regainAt: string | null }
 const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   // billing-payload patterns come BEFORE bare status-code patterns. providers
   // commonly return 401 / 429 for billing/quota exhaustion (OpenCode Zen
-  // `CreditsError` / `FreeUsageLimitError`, Gemini `RESOURCE_EXHAUSTED` +
+  // `CreditsError`, Gemini `RESOURCE_EXHAUSTED` +
   // "spending cap", Anthropic "Insufficient balance" / "credit balance is
   // too low"). these are non-retryable and require user-billing action —
   // distinct from a transient auth error or rate-limit. status-code patterns
   // would otherwise win and surface "auth error (401)" / "rate limited (429)"
   // with no billing hint. see #778, #835.
   { regex: /\bCreditsError\b/, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
-  { regex: /\bFreeUsageLimitError\b/, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
+  // Zen's free tier resets on its own, so it is a window and not a wallet. its other wordings say
+  // `Free usage limit reached`, below.
+  { regex: /\bFreeUsageLimitError\b|\bFree usage exceeded\b/, label: PROVIDER_USAGE_LIMIT_LABEL },
   // `balance` is DeepSeek's noun, `credits` is OpenRouter's for the SAME
   // terminal state — #1164's run 7 (`Insufficient credits. Add more using
   // …/settings/credits`) matched neither this nor `requires more credits`, so
@@ -86,7 +88,10 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   // "spending cap" (Gemini) and "spending limit" (xAI, #1076) are the same
   // condition in two house styles — a configured ceiling was reached.
   { regex: /spending (?:cap|limit)/i, label: PROVIDER_BILLING_EXHAUSTED_LABEL },
-  // Gemini's daily / free-tier cap. it tells the user to "check your plan and
+  // a Gemini quota per day or per minute: `Quota exceeded for metric: …free_tier_requests, limit: 20`.
+  // `limit: 0` is a model the free tier never serves, which only billing fixes.
+  { regex: /\bQuota exceeded for metric: \S+, limit: [1-9]/i, label: PROVIDER_USAGE_LIMIT_LABEL },
+  // Gemini's other quota errors. it tells the user to "check your plan and
   // billing details" in its own words but matches none of the wallet wordings
   // above, so it fell to the catch-all `quota` label — which is not the label
   // the actionable copy is keyed on, so the run rendered a blank comment for a
@@ -110,8 +115,8 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   // the message opencode synthesizes for a Go cap's 429 and publishes only on `session.status`:
   // `weekly usage limit reached. It will reset in 4 days. …` (#1575). the window name varies.
   // opencode's every resetting cap says it the same way since (Go, workspace budget, ChatGPT sharing):
-  // `OpenCode Go usage limit reached (monthly, resets in 4h 34m)` (#1759). the free tier is below.
-  { regex: /(?<!free )usage limit reached/i, label: PROVIDER_USAGE_LIMIT_LABEL },
+  // `OpenCode Go usage limit reached (monthly, resets in 4h 34m)` (#1759), the free tier included.
+  { regex: /usage limit reached/i, label: PROVIDER_USAGE_LIMIT_LABEL },
   { regex: OPENCODE_BUDGET_PATTERN, label: PROVIDER_USAGE_LIMIT_LABEL },
   // Anthropic's Console spend cap, which names the date it lifts. its 400 sits nowhere near a
   // `status:` key, so no status pattern below reads it (#1208).
@@ -122,11 +127,6 @@ const PROVIDER_ERROR_PATTERNS: ProviderErrorPattern[] = [
   {
     regex: /\blimit is used up\b|Token Pass credits are used up/i,
     label: PROVIDER_USAGE_LIMIT_LABEL,
-  },
-  // Zen's free tier, before and after #1759: `Free usage limit reached. Connect a provider or …`.
-  {
-    regex: /Free usage (?:exceeded, subscribe to Go|limit reached\. Connect a provider)/i,
-    label: PROVIDER_BILLING_EXHAUSTED_LABEL,
   },
   // a BYOK key's own resetting ceiling: `Key limit exceeded (monthly limit). … resets 2026-12-01`.
   // a key we mint has no reset (`utils/openrouter.ts`), so only its `(total limit)` is billing (#1759).
@@ -297,8 +297,8 @@ export function isRouterKeylimitExhaustedError(text: string): boolean {
 /**
  * BYOK billing-exhausted: provider rejected the request because the user's
  * provider wallet is empty (DeepSeek "Insufficient Balance", Anthropic
- * "credit balance is too low", OpenCode Zen `CreditsError` /
- * `FreeUsageLimitError`, Gemini "spending cap"). Distinct from
+ * "credit balance is too low", OpenCode Zen `CreditsError`,
+ * Gemini "spending cap"). Distinct from
  * `isRouterKeylimitExhaustedError` — that's Pullfrog's Router wallet, this
  * is the user's own provider account.
  */
@@ -311,9 +311,9 @@ export function isProviderUsageLimit(text: string): boolean {
   return findProviderErrorMatch(text)?.label === PROVIDER_USAGE_LIMIT_LABEL;
 }
 
-/** `resets in 53m`, `2d 6h`, `4 days`, `5 hours 23 minutes`, `5hr 23min` */
+/** `resets in 53m`, `2d 6h`, `4 days`, `5 hours 23 minutes`, `5hr 23min`, Gemini's `Please retry in 15h32m9.4s` */
 const COUNTDOWN =
-  /\b(?:will reset|resets) in (?:(\d+) ?d(?:ays?)?\b)? ?(?:(\d+) ?h(?:(?:ou)?rs?)?\b)? ?(?:(\d+) ?m(?:in(?:ute)?s?)?\b)?/i;
+  /\b(?:will reset|resets|retry) in (?=\d+ ?[dhm])(?:(\d+) ?d(?:ays?)?(?![a-z]))? ?(?:(\d+) ?h(?:(?:ou)?rs?)?(?![a-z]))? ?(?:(\d+) ?m(?:in(?:ute)?s?)?(?![a-z]))?/i;
 const COUNTDOWN_UNITS_MS = [24 * 60 * 60 * 1000, 60 * 60 * 1000, 60 * 1000];
 
 /**

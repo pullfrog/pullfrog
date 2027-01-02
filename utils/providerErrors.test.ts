@@ -77,7 +77,7 @@ describe("detectProviderError", () => {
 
   describe("billing exhaustion", () => {
     // see #778 — providers return 401 / 429 for billing/quota exhaustion
-    // (OpenCode Zen `CreditsError` / `FreeUsageLimitError`, Gemini
+    // (OpenCode Zen `CreditsError`, Gemini
     // `RESOURCE_EXHAUSTED` + spending cap, "Insufficient balance"). these
     // are non-retryable; status-code patterns must NOT win and surface the
     // misleading "auth error (401)" / "rate limited (429)" labels.
@@ -90,13 +90,13 @@ describe("detectProviderError", () => {
       expect(detectProviderError(stderr)).toBe("provider billing exhausted");
     });
 
-    it("classifies OpenCode Zen FreeUsageLimitError as billing exhausted, not 429", () => {
+    it("classifies OpenCode Zen FreeUsageLimitError as a usage limit, not 429", () => {
       const stderr = JSON.stringify({
         statusCode: 429,
         responseBody:
           '{"type":"error","error":{"type":"FreeUsageLimitError","message":"Rate limit exceeded. Please try again later."}}',
       });
-      expect(detectProviderError(stderr)).toBe("provider billing exhausted");
+      expect(detectProviderError(stderr)).toBe("provider usage limit reached");
     });
 
     it("classifies Gemini spending-cap RESOURCE_EXHAUSTED as a usage limit, not 429", () => {
@@ -118,10 +118,13 @@ describe("detectProviderError", () => {
       expect(detectProviderError(stderr)).toBe("provider billing exhausted");
     });
 
-    it("classifies Gemini's free-tier quota cap as billing exhausted, not a bare quota error (#1114)", () => {
+    it("classifies Gemini's daily quota as a usage limit, and a model its free tier never serves as billing (#1114)", () => {
       const stderr =
         'error.error="AI_APICallError: You exceeded your current quota, please check your plan and billing details. * Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-3.5-flash"';
-      expect(detectProviderError(stderr)).toBe("provider billing exhausted");
+      expect(detectProviderError(stderr)).toBe("provider usage limit reached");
+      expect(detectProviderError(stderr.replace("limit: 20", "limit: 0"))).toBe(
+        "provider billing exhausted"
+      );
     });
 
     it("classifies Anthropic's Console spend cap as a usage limit (#1208)", () => {
@@ -257,9 +260,8 @@ describe("isProviderBillingExhausted (#835)", () => {
     ).toBe(true);
   });
 
-  it("matches OpenCode Zen CreditsError / FreeUsageLimitError", () => {
+  it("matches OpenCode Zen CreditsError", () => {
     expect(isProviderBillingExhausted("CreditsError: out of credit")).toBe(true);
-    expect(isProviderBillingExhausted("FreeUsageLimitError: limit hit")).toBe(true);
   });
 
   // #1474 — Zen and OpenAI wordings no earlier pattern reached

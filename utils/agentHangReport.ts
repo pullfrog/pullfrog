@@ -57,7 +57,7 @@ export function formatAgentHangBody(input: {
   const details = output ? { summary: "Last agent output", text: output } : undefined;
   const idle = formatIdle(diagnostic.idleSec ?? parseIdleSec(input.errorMessage));
 
-  // billing exhaustion (CreditsError / FreeUsageLimitError / spending cap /
+  // billing exhaustion (CreditsError / spending cap /
   // Insufficient balance) is mis-classified as transient by upstream harnesses
   // and the run only ends when the activity-timeout watchdog fires (see #778).
   if (diagnostic.lastProviderError === PROVIDER_BILLING_EXHAUSTED_LABEL) {
