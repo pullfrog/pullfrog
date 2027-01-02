@@ -683,6 +683,12 @@ export const bundledProviders = {
         effort: ["low", "high", "max"],
         openRouterResolve: "openrouter/mistralai/mistral-5-flash",
       },
+      "mistral-nano": {
+        displayName: "Mistral Nano",
+        resolve: "mistral/mistral-5-nano",
+        effort: ["low", "high", "max"],
+        openRouterResolve: "openrouter/mistralai/mistral-5-nano",
+      },
     },
   }),
   opencode: provider({
@@ -1814,6 +1820,14 @@ export const bundledProviders = {
         effort: ["low", "high", "max"],
         openRouterResolve: "openrouter/mistralai/mistral-5-flash",
       },
+      // Mistral 5 Nano (2026-12-17): a coding-agent score above GLM 5.3's at half
+      // Flash's price.
+      "mistral-nano": {
+        displayName: "Mistral Nano",
+        resolve: "openrouter/mistralai/mistral-5-nano",
+        effort: ["low", "high", "max"],
+        openRouterResolve: "openrouter/mistralai/mistral-5-nano",
+      },
       // Subquadratic's 4M-context model (2026-12-21): GPT Sol's coding-agent
       // score at a twentieth of its list price.
       "subq-savant": {
@@ -1957,7 +1971,12 @@ export const bundledProviders = {
       "mistral-flash": {
         displayName: "Mistral Flash",
         resolve: "vercel/mistral/mistral-5-flash",
-        effort: ["none", "low", "medium", "high"],
+        effort: ["low", "high", "max"],
+      },
+      "mistral-nano": {
+        displayName: "Mistral Nano",
+        resolve: "vercel/mistral/mistral-5-nano",
+        effort: ["low", "high", "max"],
       },
       "subq-savant": {
         displayName: "SubQ Savant",

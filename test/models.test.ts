@@ -111,6 +111,7 @@ const BYOK_ONLY_MODELS = new Set<string>([
   "vercel/muse-ember",
   "vercel/mistral-large",
   "vercel/mistral-flash",
+  "vercel/mistral-nano",
   "vercel/subq-savant",
   // same reason as the vercel/* entries, one step further: these aliases exist
   // to spend a Kimi MEMBERSHIP, and OpenRouter cannot resell one — its
