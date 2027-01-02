@@ -12,7 +12,7 @@ import { redactSecrets } from "./secretCommands.ts";
 import { CLEAN_PILL, WARN_PILL } from "./severityBadge.ts";
 
 /** narrow view of a PR review — the only fields the blocking-verdict logic reads. */
-type ReviewVerdict = { user: { login: string } | null; state: string };
+type ReviewVerdict = { user: { login: string } | null; state: string; body: string };
 
 type PullRequest = RestEndpointMethodTypes["pulls"]["get"]["response"]["data"];
 
@@ -40,6 +40,17 @@ function hasBlockingHumanReview(reviews: ReviewVerdict[]): boolean {
     if (state === "CHANGES_REQUESTED") return true;
   }
   return false;
+}
+
+/**
+ * whether Pullfrog's last word on the PR is an approval. an objection normally posts as a comment,
+ * and so does a thread reply, which GitHub files as a review with no body.
+ */
+function isApprovalStanding(reviews: ReviewVerdict[]): boolean {
+  const last = reviews.findLast(
+    (review) => isPullfrog(review.user?.login) && (review.state !== "COMMENTED" || review.body)
+  );
+  return last?.state === "APPROVED";
 }
 
 /**
@@ -82,6 +93,35 @@ const ENABLE_AUTO_MERGE = /* GraphQL */ `
       expectedHeadOid: $headSha
     }) { clientMutationId }
   }`;
+
+const LAST_AUTO_MERGE_SWITCH = /* GraphQL */ `
+  query ($pullRequestId: ID!) {
+    node(id: $pullRequestId) {
+      ... on PullRequest {
+        timelineItems(last: 1, itemTypes: [
+          AUTO_MERGE_ENABLED_EVENT, AUTO_SQUASH_ENABLED_EVENT, AUTO_REBASE_ENABLED_EVENT, AUTO_MERGE_DISABLED_EVENT
+        ]) { nodes { ... on AutoMergeDisabledEvent { reasonCode disabler { login } } } }
+      }
+    }
+  }`;
+
+type LastAutoMergeSwitch = {
+  node: {
+    timelineItems: { nodes: { reasonCode?: string | null; disabler?: { login: string } | null }[] };
+  };
+};
+
+/**
+ * whether someone else switched the PR's auto-merge off and nobody has switched it on since.
+ * GitHub switching it off itself, as when the PR becomes a draft, carries another reason code.
+ */
+async function isSwitchedOff(ctx: ToolContext, pr: PullRequest): Promise<boolean> {
+  const response = await ctx.octokit.graphql<LastAutoMergeSwitch>(LAST_AUTO_MERGE_SWITCH, {
+    pullRequestId: pr.node_id,
+  });
+  const last = response.node.timelineItems.nodes[0];
+  return last?.reasonCode === "manually_disabled" && !isPullfrog(last.disabler?.login);
+}
 
 /**
  * GitHub 422 `Pull request is in clean status` — nothing left for native
@@ -135,8 +175,8 @@ async function comment(ctx: ToolContext, body: string): Promise<void> {
 }
 
 /**
- * a comment on why an approved PR stays open, unless the PR already carries it: every push to a PR
- * GitHub won't auto-merge, a stacked one say, is approved again for the same reason.
+ * a comment on what an approval led to, unless the PR already carries it: every push to a PR is
+ * approved again, and ends the same way.
  */
 async function commentOnce(ctx: ToolContext, body: string): Promise<void> {
   const pullNumber = ctx.payload.event.issue_number;
@@ -192,12 +232,14 @@ export async function reportAutoMergeFailure(ctx: ToolContext, error: unknown): 
  *   1. `ctx.autoMergeEnabled` — the per-repo toggle ANDed with the global
  *      `isAutonomousMaintenanceEnabled()` kill switch, server-side (run-context).
  *   2. `ctx.prApproveEnabled` — cannot auto-merge what it may not approve.
- *   3. this run recorded an APPROVE verdict (`toolState.approval.wouldApprove`).
+ *   3. this run recorded an APPROVE verdict (`toolState.approval.wouldApprove`), or declared its
+ *      commits need no review (`toolState.noReviewNeededSha`) while Pullfrog's approval stands.
  *   4. the PR is open and not a draft.
- *   5. `toolState.approval.sha === <current head sha>` — approved THIS head.
+ *   5. the sha of that verdict is the current head — approved THIS head.
  *   6. `countOutstandingPullfrogThreads === 0` — re-queried at merge time.
  *   7. no un-dismissed human CHANGES_REQUESTED at handoff.
- *   8. a PR that changes a workflow file is the team's own (`isTeamPr`).
+ *   8. nobody else switched the PR's auto-merge off (`isSwitchedOff`).
+ *   9. a PR that changes a workflow file is the team's own (`isTeamPr`).
  * The remaining wait-for-required-checks + wait-for-required-reviews semantics
  * are GitHub's, via native auto-merge and branch protection.
  */
@@ -207,14 +249,17 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
 
   const approval = ctx.toolState.approval;
   // a verdict GitHub refused to post is not an approval to merge on (#1644)
-  if (!approval?.wouldApprove || approval.refusedByGitHub) return;
+  if (approval && (!approval.wouldApprove || approval.refusedByGitHub)) return;
+  // a re-review that found nothing to review leaves the approval the PR already has standing
+  const approvedSha = approval ? approval.sha : ctx.toolState.noReviewNeededSha;
+  if (!approvedSha) return;
 
   const pullNumber = ctx.payload.event.issue_number;
   if (typeof pullNumber !== "number") return;
 
   const skip = (reason: string): void =>
     log.info(
-      `autoMerge: pr=#${pullNumber} approvalSha=${approval.sha?.slice(0, 7)} → skipped: ${reason}`
+      `autoMerge: pr=#${pullNumber} approvalSha=${approvedSha.slice(0, 7)} → skipped: ${reason}`
     );
 
   const refuseUnprotected = async (): Promise<void> => {
@@ -236,7 +281,7 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
   if (pr.data.auto_merge) return skip("auto-merge already enabled");
 
   const headSha = pr.data.head.sha;
-  if (approval.sha !== headSha) return skip(`approval sha != head ${headSha.slice(0, 7)}`);
+  if (approvedSha !== headSha) return skip(`approval sha != head ${headSha.slice(0, 7)}`);
 
   const outstanding = await countOutstandingPullfrogThreads(ctx, pullNumber);
   if (outstanding > 0) return skip(`${outstanding} unresolved Pullfrog thread(s)`);
@@ -247,7 +292,11 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
     pull_number: pullNumber,
     per_page: 100,
   });
+  if (!approval && !isApprovalStanding(reviews)) {
+    return skip("no review this run, and no approval standing");
+  }
   if (hasBlockingHumanReview(reviews)) return skip("human changes requested");
+  if (await isSwitchedOff(ctx, pr.data)) return skip("someone switched auto-merge off");
 
   // a merged workflow runs with the repo's secrets, so an outsider's change to one waits for a person
   const workflowsChanged = await changesWorkflows(ctx, pr.data);
@@ -283,7 +332,7 @@ export async function autoMergeAfterApprove(ctx: ToolContext): Promise<void> {
       retry: retryTransientOctokit,
     })();
     log.info(`autoMerge: pr=#${pullNumber} @ ${headSha.slice(0, 7)} → native auto-merge enabled`);
-    await comment(
+    await commentOnce(
       ctx,
       `> ${CLEAN_PILL} Approved — auto-merge enabled; GitHub will merge once required checks pass.`
     );

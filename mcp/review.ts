@@ -5,6 +5,7 @@ import { formatMcpToolRef } from "../external.ts";
 import { type CommentableLines, primaryRepoState } from "../toolState.ts";
 import { getApiUrl } from "../utils/apiUrl.ts";
 import { buildPullfrogFooter, VERDICT_REFUSED_MARKER } from "../utils/buildPullfrogFooter.ts";
+import { callOffAutoMerge } from "../utils/callOffAutoMerge.ts";
 import { log } from "../utils/cli.ts";
 import { countLinesInRanges, getDiffCoverageBreakdown } from "../utils/diffCoverage.ts";
 import { fixDoubleEscapedString } from "../utils/fixDoubleEscapedString.ts";
@@ -875,6 +876,7 @@ export function CreatePullRequestReviewTool(ctx: ToolContext) {
         // submission anchor (current HEAD). the server follows up on commits pushed past
         // it if the agent doesn't handle them inline.
         await recordSubmittedReview(ctx, {
+          pullNumber: pull_number,
           review: result.data,
           reviewedSha: primary.checkoutSha ?? params.commit_id,
         });
@@ -1325,10 +1327,27 @@ function pullfrogReviews<
   });
 }
 
+/** a merge an earlier approval set to run must not go through over a review that does not approve. */
+async function callOffMergeForReview(ctx: ToolContext, pullNumber: number): Promise<void> {
+  const calledOff = await yes.try(
+    yes.mutation({
+      run: () => callOffAutoMerge(ctx, { pullNumber }),
+      name: "callOffAutoMerge",
+      retry: TRANSIENT_REVIEW_RETRY_DELAYS_MS,
+    })()
+  );
+  if (calledOff instanceof Error) {
+    log.warning(`auto-merge stayed on after a review that did not approve: ${calledOff}`);
+  } else if (calledOff) {
+    log.info(`» turned auto-merge off on #${pullNumber}: this review did not approve`);
+  }
+}
+
 /** what a review on the PR settles for this run, whichever path posted it. */
 async function recordSubmittedReview(
   ctx: ToolContext,
   params: {
+    pullNumber: number;
     review: { id: number; node_id: string; html_url: string };
     reviewedSha: string | undefined;
   }
@@ -1352,6 +1371,11 @@ async function recordSubmittedReview(
   }
 
   ctx.toolState.wasUpdated = true;
+
+  const approval = ctx.toolState.approval;
+  if (!approval?.wouldApprove || approval.refusedByGitHub) {
+    await callOffMergeForReview(ctx, params.pullNumber);
+  }
 
   // a submitted review obsoletes the progress comment — the review IS the
   // durable artifact. owned here (not in main.ts) so cleanup is atomic with
@@ -1395,6 +1419,7 @@ export async function adoptPostedReview(ctx: ToolContext): Promise<void> {
   if (!posted) return;
   log.info(`» adopting review ${posted.id}, posted without create_pull_request_review`);
   await recordSubmittedReview(ctx, {
+    pullNumber: primary.issueNumber,
     review: posted,
     reviewedSha: primary.checkoutSha ?? posted.commit_id ?? undefined,
   });
