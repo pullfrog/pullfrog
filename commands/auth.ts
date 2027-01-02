@@ -53,6 +53,7 @@ import {
   bail,
   CLAUDE_OAUTH_SECRET,
   CODEX_AUTH_SECRET,
+  createSpinner,
   describeSecretTarget,
   fetchStatus,
   GROK_AUTH_SECRET,
@@ -60,6 +61,7 @@ import {
   handleCancel,
   promptScope,
   type SecretScope,
+  type Spinner,
   setActiveSpin,
 } from "./_shared.ts";
 import {
@@ -116,8 +118,6 @@ function openInBrowser(url: string): void {
   });
   child.unref();
 }
-
-type Spinner = ReturnType<typeof p.spinner>;
 
 const authArgs = { ...scopeArgs, "--device-auth": Boolean, "--paste-token": Boolean };
 type AuthArgs = arg.Result<typeof authArgs>;
@@ -280,7 +280,7 @@ async function runProvider(params: ProviderCliParams): Promise<void> {
   if (args._.length) throw new Error("unexpected auth argument");
 
   p.intro(pc.bgGreen(pc.black(` pullfrog auth ${params.provider.id} `)));
-  const spin = p.spinner();
+  const spin = createSpinner();
   setActiveSpin(spin);
   try {
     await connect({ provider: params.provider, args, spin });

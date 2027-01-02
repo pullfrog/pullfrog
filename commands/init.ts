@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as p from "@clack/prompts";
 import arg from "arg";
 import pc from "picocolors";
-import { PULLFROG_API_URL, pullfrogApi } from "./_shared.ts";
+import { createSpinner, PULLFROG_API_URL, pullfrogApi, type Spinner } from "./_shared.ts";
 
 function link(text: string, url: string): string {
   return `\x1b]8;;${url}\x07${text}\x1b]8;;\x07`;
@@ -11,7 +11,7 @@ function link(text: string, url: string): string {
 // ── helpers ──
 
 // active spinner reference so bail/catch can clean up the terminal
-let activeSpin: ReturnType<typeof p.spinner> | null = null;
+let activeSpin: Spinner | null = null;
 
 function bail(msg: string): never {
   if (activeSpin) {
@@ -202,7 +202,7 @@ function printLink(url: string) {
 async function main() {
   p.intro(pc.bgGreen(pc.black(" pullfrog ")));
 
-  const spin = p.spinner();
+  const spin = createSpinner();
   activeSpin = spin;
 
   // 1. authenticate

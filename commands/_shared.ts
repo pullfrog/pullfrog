@@ -60,10 +60,36 @@ export function shadowRefusal(params: {
 // active spinner reference so bail/cancel can stop it before exiting. shared
 // across init/auth subcommands via this module's singleton scope; whichever
 // command starts a spinner sets this so handleCancel/bail can clean up.
-let activeSpin: ReturnType<typeof p.spinner> | null = null;
+let activeSpin: Spinner | null = null;
 
-export function setActiveSpin(spin: ReturnType<typeof p.spinner> | null): void {
+export function setActiveSpin(spin: Spinner | null): void {
   activeSpin = spin;
+}
+
+export type Spinner = ReturnType<typeof p.spinner>;
+
+const ERASE_DOWN = "\x1b[J";
+
+/**
+ * clack's spinner without its flicker. clack erases the line and redraws it in separate writes, so a
+ * terminal that paints in between shows a blank line (bombshell-dev/clack#613). this sends both as
+ * one write, in a synchronized update (DEC mode 2026).
+ */
+export function createSpinner(): Spinner {
+  let erase = "";
+  const write = (chunk: string, done?: () => void) => {
+    if (chunk === ERASE_DOWN) {
+      erase = chunk;
+      return true;
+    }
+    const frame = erase ? `\x1b[?2026h${erase}${chunk}\x1b[?2026l` : chunk;
+    erase = "";
+    return process.stdout.write(frame, done);
+  };
+  const output = new Proxy(process.stdout, {
+    get: (target, key) => (key === "write" ? write : Reflect.get(target, key)),
+  });
+  return p.spinner({ output });
 }
 
 export function bail(msg: string): never {
