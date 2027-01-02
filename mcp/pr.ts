@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { repoKey } from "../toolState.ts";
 import { buildPullfrogFooter, stripExistingFooter } from "../utils/buildPullfrogFooter.ts";
 import { log } from "../utils/cli.ts";
 import { fixDoubleEscapedString } from "../utils/fixDoubleEscapedString.ts";
@@ -21,12 +22,15 @@ export const PullRequest = type({
   ),
 });
 
-function buildPrBodyWithFooter(ctx: ToolContext, body: string): string {
+/** a public repo's PR carries no link to a private repo's run, which would show that repo's name to everyone */
+function buildPrBodyWithFooter(ctx: ToolContext, params: { body: string; isPrivate: boolean }) {
+  const linksRun = params.isPrivate || !ctx.repo.isPrivate;
   const footer = buildPullfrogFooter({
     triggeredBy: true,
-    workflowRun: ctx.runId
-      ? { owner: ctx.repo.owner, repo: ctx.repo.name, runId: ctx.runId, jobId: ctx.jobId }
-      : undefined,
+    workflowRun:
+      ctx.runId && linksRun
+        ? { owner: ctx.repo.owner, repo: ctx.repo.name, runId: ctx.runId, jobId: ctx.jobId }
+        : undefined,
     model: ctx.toolState.model,
     clamped: ctx.toolState.modelClamped,
     unselectedProxyDefault: ctx.toolState.unselectedProxyDefault,
@@ -34,7 +38,7 @@ function buildPrBodyWithFooter(ctx: ToolContext, body: string): string {
     owner: ctx.repo.owner,
   });
 
-  const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(body));
+  const bodyWithoutFooter = stripExistingFooter(fixDoubleEscapedString(params.body));
   return `${bodyWithoutFooter}${footer}`;
 }
 
@@ -51,7 +55,10 @@ export function UpdatePullRequestBodyTool(ctx: ToolContext) {
     parameters: UpdatePullRequestBody,
     execute: execute(async (params) => {
       assertOwnTarget(ctx, params.pull_number);
-      const bodyWithFooter = buildPrBodyWithFooter(ctx, params.body);
+      const bodyWithFooter = buildPrBodyWithFooter(ctx, {
+        body: params.body,
+        isPrivate: ctx.repo.isPrivate,
+      });
 
       const result = await ctx.octokit.rest.pulls.update({
         owner: ctx.repo.owner,
@@ -93,7 +100,11 @@ export function CreatePullRequestTool(ctx: ToolContext) {
       });
       log.debug(`Current branch: ${currentBranch}`);
 
-      const bodyWithFooter = buildPrBodyWithFooter(ctx, params.body);
+      const secondary = ctx.toolState.repos.get(repoKey(rc.owner, rc.name));
+      const bodyWithFooter = buildPrBodyWithFooter(ctx, {
+        body: params.body,
+        isPrivate: rc.access === "primary" ? ctx.repo.isPrivate : (secondary?.isPrivate ?? false),
+      });
 
       const result = await rc.octokit.rest.pulls.create({
         owner: rc.owner,

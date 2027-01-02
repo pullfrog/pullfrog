@@ -103,7 +103,7 @@ import {
 import { resolveTrialFallback, runProxyResolution } from "./utils/proxy.ts";
 import { fetchPreviousSnapshot, persistSummary, seedSummaryFile } from "./utils/prSummary.ts";
 import { handleAgentResult } from "./utils/run.ts";
-import { getDefaultBranch, resolveRunContextData } from "./utils/runContextData.ts";
+import { getRunRepo, resolveRunContextData } from "./utils/runContextData.ts";
 import { ossEffortFloor } from "./utils/runEffort.ts";
 import { renderRunError } from "./utils/runErrorRenderer.ts";
 import {
@@ -793,10 +793,7 @@ export async function main(): Promise<MainResult> {
 
     const outputSchema = resolveOutputSchema();
 
-    const repo = {
-      ...runContext.repo,
-      defaultBranch: await getDefaultBranch({ octokit, repo: runContext.repo }),
-    };
+    const repo = await getRunRepo({ octokit, repo: runContext.repo });
 
     // mcpServerUrl and tmpdir are set after server starts
     toolContext = {

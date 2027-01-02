@@ -143,21 +143,25 @@ export async function resolveRunContextData(
 }
 
 /** the run's primary repo as the tools see it. */
-export type RunRepo = RunContextData["repo"] & { defaultBranch: string };
+export type RunRepo = RunContextData["repo"] & { defaultBranch: string; isPrivate: boolean };
 
 /**
  * read on the installation token, never the job `GITHUB_TOKEN`: that shares a per-repo hourly
  * budget with the customer's CI, and a 403 on it here failed runs before they began (#1584).
  * the default branch guards restricted pushes and `delete_branch`, so it is never guessed.
  */
-export async function getDefaultBranch(params: {
+export async function getRunRepo(params: {
   octokit: OctokitWithPlugins;
   repo: RunContextData["repo"];
-}): Promise<string> {
+}): Promise<RunRepo> {
   const response = await yes.query({
     run: () => params.octokit.repos.get({ owner: params.repo.owner, repo: params.repo.name }),
     name: "repos.get",
     retry: retryTransientOctokit,
   })();
-  return response.data.default_branch;
+  return {
+    ...params.repo,
+    defaultBranch: response.data.default_branch,
+    isPrivate: response.data.private,
+  };
 }

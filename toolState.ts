@@ -62,6 +62,8 @@ export interface RepoToolState {
   // secondaries it's captured by checkout_repo and drives the restricted-mode
   // default-branch push guard.
   defaultBranch?: string;
+  // whether a secondary is private, captured by checkout_repo. see `buildPrBodyWithFooter`
+  isPrivate?: boolean;
   // where we're allowed to push - base repo initially, fork URL for fork PRs
   // set by configureRepoGit, updated by checkout_pr. always set before push validation.
   pushUrl?: string;

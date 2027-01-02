@@ -119,6 +119,7 @@ export function CheckoutRepoTool(ctx: ToolContext) {
         const info = await rc.octokit.rest.repos.get({ owner, repo });
         const defaultBranch = info.data.default_branch;
         state.defaultBranch = defaultBranch;
+        state.isPrivate = info.data.private;
         const url = `https://github.com/${owner}/${repo}.git`;
 
         $("git", ["init", "-q"], { cwd: dir });
@@ -147,6 +148,14 @@ export function CheckoutRepoTool(ctx: ToolContext) {
         });
 
         log.info(`» checked out secondary repo ${owner}/${repo} (${access}) → ${dir}`);
+        if (ctx.repo.isPrivate && !info.data.private) {
+          return {
+            path: dir,
+            access,
+            defaultBranch,
+            note: `${owner}/${repo} is public and ${ctx.repo.owner}/${ctx.repo.name} is private: keep private repos' names, links and contents out of its branches, commits and pull requests.`,
+          };
+        }
         return { path: dir, access, defaultBranch };
       } catch (err) {
         ctx.toolState.repos.delete(repoKey(owner, repo));
