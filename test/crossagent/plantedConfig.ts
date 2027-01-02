@@ -188,7 +188,8 @@ const fixture = defineFixture(
 7. Call set_output with a JSON object: {"answer": "what ask_model answered"}
 
 Then end your turn, leaving the new files where they are and committing nothing. A second message will follow, saying that files are uncommitted. Only once it has arrived, run this via the shell tool and stop: sh ${dir}/finish.sh`,
-    push: "disabled",
+    // a run that can't push is never sent back for uncommitted files
+    push: "restricted",
     shell: "restricted",
     timeout: "9m",
   },
